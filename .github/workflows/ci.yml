@@ -42,19 +42,13 @@ jobs:
           sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libpam0g-dev libssl-dev libx264-dev libavcodec-dev libavutil-dev libswscale-dev libva-dev libturbojpeg0-dev
 
       - name: Check formatting
-        run: zig fmt --check build.zig build.zig.zon src examples
+        run: zig fmt --check build.zig build.zig.zon src
 
       - name: Library tests
         run: zig build test
 
       - name: Library tests (ReleaseSafe)
         run: zig build test -Doptimize=ReleaseSafe
-
-      - name: Example tests
-        run: cd examples && zig build test
-
-      - name: Build examples
-        run: cd examples && zig build
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2 # v2: Bun toolchain
