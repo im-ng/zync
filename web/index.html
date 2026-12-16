@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Zync — Sign in</title>
+  <link rel="icon" href="/zync.png" type="image/png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="login-page">
+  <div class="login-glow" aria-hidden="true"></div>
+  <main class="login-shell">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="brand-mark">
+        <img src="/zync.png" alt="" width="72" height="72">
+      </div>
+      <div class="login-heading">
+        <h1 id="login-title">Sign in to Zync</h1>
+        <p class="login-subtitle">Enter your Linux account password to open this desktop in your browser.</p>
+      </div>
+      <form class="login-form" method="post" action="/login">
+        <label for="password">Password</label>
+        <div class="password-field">
+          <input id="password" name="password" type="password" placeholder="Linux account password"
+            autocomplete="current-password" autofocus required>
+          <button class="reveal" type="button" id="reveal" aria-label="Show password" aria-pressed="false">
+            <svg class="icon-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.7"/></svg>
+          </button>
+        </div>
+        <button class="primary" type="submit">
+          <span>Connect to desktop</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+      <p class="error" id="error" role="alert" hidden></p>
+      <div class="login-footer">
+        <span class="secure-dot" aria-hidden="true"></span>
+        <span>Local connection over HTTPS. Your password stays on your machine.</span>
+      </div>
+    </section>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const code = params.get('error');
+    const errorNode = document.getElementById('error');
+    if (code) {
+      errorNode.textContent = code === 'denied'
+        ? 'Wrong password. Check it and try again.'
+        : 'Could not sign in right now. Try again.';
+      errorNode.hidden = false;
+      requestAnimationFrame(() => document.getElementById('password').focus());
+    }
+    const password = document.getElementById('password');
+    const reveal = document.getElementById('reveal');
+    reveal.addEventListener('click', () => {
+      const show = password.type === 'password';
+      password.type = show ? 'text' : 'password';
+      reveal.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      reveal.setAttribute('aria-pressed', String(show));
+      password.focus();
+    });
+  </script>
+</body>
+</html>

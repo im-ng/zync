@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: verification only reads the repository, while the Pages job
+# alone needs the publish scopes. No job here commits, so contents stays read.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Pages deployments must not race: never cancel a publish already in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # v4: source checkout
+
+      - name: Install Zig 0.17.0
+        run: |
+          curl -fsSL -o /tmp/zig.tar.xz \
+            https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz
+          mkdir -p "$HOME/.local"
+          tar -xf /tmp/zig.tar.xz -C "$HOME/.local"
+          echo "$HOME/.local/zig-x86_64-linux-0.17.0" >> "$GITHUB_PATH"
+
+      - name: Check version
+        run: zig version
+
+      # The desktop modules compile C glue for PipeWire and call PAM. Their
+      # development packages are not present in the runner image by default.
+      - name: Install desktop development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libpam0g-dev libssl-dev libx264-dev libavcodec-dev libavutil-dev libswscale-dev libva-dev libturbojpeg0-dev
+
+      - name: Check formatting
+        run: zig fmt --check build.zig build.zig.zon src examples
+
+      - name: Library tests
+        run: zig build test
+
+      - name: Library tests (ReleaseSafe)
+        run: zig build test -Doptimize=ReleaseSafe
+
+      - name: Example tests
+        run: cd examples && zig build test
+
+      - name: Build examples
+        run: cd examples && zig build
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2 # v2: Bun toolchain
+
+      - name: Install docs dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build documentation
+        run: bun run docs:build
+
+      - name: Upload Pages artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v3 # v3: Pages artifact upload
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4 # v4: Pages deployment

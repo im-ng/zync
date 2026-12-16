@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Zync — Desktop</title>
+  <link rel="icon" href="/zync.png" type="image/png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="viewer-page">
+  <header class="viewer-bar">
+    <div class="viewer-brand">
+      <img src="/zync.png" alt="" width="40" height="40">
+      <div class="viewer-brand-text">
+        <h1>Zync</h1>
+        <span>Remote desktop</span>
+      </div>
+    </div>
+    <div class="viewer-status">
+      <span id="status">Connecting…</span>
+    </div>
+    <div class="viewer-actions">
+      <button id="resume" type="button" disabled>Resume sharing</button>
+      <form method="post" action="/logout" class="logout-form">
+        <button class="logout-button" type="submit">Log out</button>
+      </form>
+    </div>
+  </header>
+  <main class="viewer-stage">
+    <section class="screen-card">
+      <div class="screen-wrap">
+        <canvas id="screen" width="320" height="240" tabindex="0"></canvas>
+        <div class="fps-badge" id="fps">-- fps</div>
+      </div>
+      <p class="viewer-hint">Click the screen to capture input · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd> releases it</p>
+    </section>
+  </main>
+  <p class="error viewer-error" id="error" role="alert" hidden></p>
+  <script src="/app.js" defer></script>
+</body>
+</html>

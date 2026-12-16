@@ -1,0 +1,785 @@
+const std = @import("std");
+const Config = @import("../config.zig").Config;
+const diag = @import("../diag.zig");
+const session = @import("../auth/session.zig");
+const conn = @import("conn.zig");
+const tls = @import("tls.zig");
+const dbus = @import("../desktop/dbus.zig");
+const portal_mod = @import("../desktop/portal.zig");
+const pw = @import("../desktop/pipewire.zig");
+const tray = @import("../desktop/tray.zig");
+const Slot = @import("../video/frame.zig").Slot;
+const EncodedSlot = @import("../video/frame.zig").EncodedSlot;
+const Live = @import("../video/frame.zig").Live;
+const LiveRegistry = @import("../video/frame.zig").LiveRegistry;
+const Injector = @import("../input/inject.zig").Injector;
+const InjectorRegistry = @import("../input/inject.zig").Registry;
+const Codec = @import("../video/codec.zig").Encoder;
+
+var shutdown_requested = std.atomic.Value(bool).init(false);
+
+/// A listener thread is cheap until a socket is accepted, so cap active
+/// connections before allocating a TLS object and a connection thread.
+const max_connections = 32;
+
+fn onSignal(_: std.posix.SIG) callconv(.c) void {
+    shutdown_requested.store(true, .release);
+}
+
+fn installSignalHandlers() void {
+    var action = std.posix.Sigaction{
+        .handler = .{ .handler = onSignal },
+        .mask = std.posix.sigemptyset(),
+        .flags = 0,
+    };
+    std.posix.sigaction(std.posix.SIG.INT, &action, null);
+    std.posix.sigaction(std.posix.SIG.TERM, &action, null);
+    std.posix.sigaction(std.posix.SIG.HUP, &action, null);
+}
+const encoder = @import("../video/encoder.zig");
+
+const Desktop = struct {
+    allocator: std.mem.Allocator,
+    /// GNOME pauses the portal PipeWire stream when the D-Bus client that
+    /// created the session disconnects, so the bus must stay open.
+    bus: *dbus.Connection,
+    session_path: []u8,
+    injector: *Injector,
+    injector_thread: std.Thread,
+    encoder: *Codec,
+    capture: pw.Capture,
+    loop: encoder.Loop,
+    thread: std.Thread,
+    description: []u8,
+    /// Published to browser connections once capture is live.
+    live: Live,
+
+    fn deinit(self: *Desktop) void {
+        self.capture.stop();
+        self.loop.stop.store(true, .release);
+        self.thread.join();
+        self.injector.deinit();
+        self.injector_thread.join();
+        // Tell the portal the session is finished before closing the bus.
+        // Without this GNOME keeps the screen-sharing session alive after
+        // zync exits.
+        portal_mod.closeSessionOn(self.bus, self.session_path);
+        self.bus.deinit();
+        self.encoder.deinit();
+        self.allocator.destroy(self.encoder);
+        self.allocator.destroy(self.bus);
+        self.allocator.free(self.session_path);
+        self.allocator.free(self.description);
+        self.allocator.destroy(self);
+    }
+};
+
+fn onFrame(user: *anyopaque, frame: pw.Frame) void {
+    // No Zig debug printing here: this runs on PipeWire's C thread, which
+    // has no Zig thread-local state for the logging writer.
+    const slot: *Slot = @ptrCast(@alignCast(user));
+    slot.publish(
+        frame.pixels,
+        frame.stride,
+        frame.width,
+        frame.height,
+        frame.format,
+        frame.pts_ns,
+    ) catch return;
+}
+
+/// Coordinates the capture startup thread with server shutdown. The capture
+/// thread publishes the bus while it waits for the portal dialog so shutdown
+/// can cancel that wait before joining the thread.
+const CaptureControl = struct {
+    io: std.Io,
+    mutex: std.Io.Mutex = .init,
+    desktop: ?*Desktop = null,
+    startup_bus: ?*dbus.Connection = null,
+    cancelled: bool = false,
+
+    const Info = struct {
+        width: u32 = 0,
+        height: u32 = 0,
+        fps: u32 = 30,
+        description: []const u8 = "",
+    };
+
+    fn registerStartup(self: *CaptureControl, bus: *dbus.Connection) bool {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.cancelled) {
+            bus.cancel();
+            return false;
+        }
+        self.startup_bus = bus;
+        return true;
+    }
+
+    fn clearStartup(self: *CaptureControl, bus: *dbus.Connection) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.startup_bus == bus) {
+            self.startup_bus = null;
+        }
+    }
+
+    fn publish(self: *CaptureControl, desktop: *Desktop) bool {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.startup_bus == desktop.bus) {
+            self.startup_bus = null;
+        }
+        if (self.cancelled) {
+            return false;
+        }
+        self.desktop = desktop;
+        return true;
+    }
+
+    fn cancelStartup(self: *CaptureControl) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.cancelled = true;
+        if (self.startup_bus) |bus| {
+            bus.cancel();
+            self.startup_bus = null;
+        }
+    }
+
+    fn takeDesktop(self: *CaptureControl) ?*Desktop {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        const desktop = self.desktop;
+        self.desktop = null;
+        return desktop;
+    }
+
+    fn info(self: *CaptureControl) Info {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        const desktop = self.desktop orelse return .{};
+        return .{
+            .width = desktop.loop.width,
+            .height = desktop.loop.height,
+            .fps = desktop.loop.fps,
+            .description = desktop.description,
+        };
+    }
+};
+
+fn startDesktop(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    slot: *Slot,
+    encoded: *EncodedSlot,
+    control: *CaptureControl,
+    address: []const u8,
+    home: []const u8,
+    config: Config,
+) !*Desktop {
+    const bus = try allocator.create(dbus.Connection);
+    errdefer allocator.destroy(bus);
+    bus.* = dbus.Connection.connect(allocator, io, address) catch |err| {
+        if (err != error.Cancelled) {
+            std.debug.print("zync: desktop capture unavailable: {s}\n", .{@errorName(err)});
+        }
+        return err;
+    };
+    errdefer bus.deinit();
+    if (!control.registerStartup(bus)) {
+        return error.Cancelled;
+    }
+    errdefer control.clearStartup(bus);
+
+    var portal = portal_mod.Portal.init(allocator, io, bus, home) catch |err| {
+        if (err != error.Cancelled) {
+            std.debug.print("zync: portal unavailable: {s}\n", .{@errorName(err)});
+        }
+        return err;
+    };
+    defer portal.deinit();
+    portal.startSession() catch |err| {
+        if (err != error.Cancelled) {
+            std.debug.print(
+                "zync: portal session failed: {s} ({s})\n",
+                .{ @errorName(err), bus.last_error },
+            );
+        }
+        return err;
+    };
+    errdefer portal.closeSession();
+    std.debug.print("zync: portal session started (restore token used: {s})\n", .{
+        if (portal.used_restore_token) "yes" else "no",
+    });
+    if (portal.streams.len == 0) {
+        std.debug.print("zync: portal session returned no streams\n", .{});
+        return error.MissingStream;
+    }
+    const stream = portal.streams[0];
+    const fd = portal.openPipeWireRemote() catch |err| {
+        if (err != error.Cancelled) {
+            std.debug.print("zync: PipeWire fd failed: {s}\n", .{@errorName(err)});
+        }
+        return err;
+    };
+    var fd_owned = true;
+    errdefer if (fd_owned) {
+        _ = std.os.linux.close(fd);
+    };
+
+    const session_path = try allocator.dupe(u8, portal.session_path);
+    errdefer allocator.free(session_path);
+    const injector = try allocator.create(Injector);
+    // NotifyPointerMotionAbsolute addresses the stream by its PipeWire node
+    // id, not by an array index. Passing 0 here silently sent the pointer to
+    // a nonexistent stream, so absolute motion never moved the cursor.
+    injector.* = Injector.init(
+        allocator,
+        io,
+        bus,
+        session_path,
+        stream.node_id,
+        stream.width,
+        stream.height,
+    );
+    var injector_thread: ?std.Thread = null;
+    errdefer {
+        injector.deinit();
+        if (injector_thread) |thread| {
+            thread.join();
+        }
+        allocator.destroy(injector);
+    }
+    injector_thread = std.Thread.spawn(.{}, Injector.run, .{injector}) catch |err| {
+        if (err != error.Cancelled) {
+            std.debug.print("zync: input thread failed: {s}\n", .{@errorName(err)});
+        }
+        return err;
+    };
+    const video_encoder = try allocator.create(Codec);
+    errdefer allocator.destroy(video_encoder);
+    video_encoder.* = Codec.init(
+        allocator,
+        stream.width,
+        stream.height,
+        config.fps,
+        config.max_bitrate,
+        config.gpu,
+        config.video,
+    ) catch |err| {
+        std.debug.print("zync: encoder init failed: {s}\n", .{@errorName(err)});
+        return err;
+    };
+    errdefer video_encoder.deinit();
+    const desktop = try allocator.create(Desktop);
+    errdefer allocator.destroy(desktop);
+    desktop.* = .{
+        .allocator = allocator,
+        .bus = bus,
+        .session_path = session_path,
+        .injector = injector,
+        .injector_thread = injector_thread.?,
+        .encoder = video_encoder,
+        .capture = .{},
+        .loop = .{
+            .allocator = allocator,
+            .io = io,
+            .slot = slot,
+            .encoded = encoded,
+            .encoder = video_encoder,
+            .width = stream.width,
+            .height = stream.height,
+            .fps = config.fps,
+            .bitrate_kbps = config.max_bitrate,
+        },
+        .thread = undefined,
+        .description = &.{},
+        .live = .{
+            .encoded = encoded,
+            .description = &.{},
+            .width = stream.width,
+            .height = stream.height,
+            .fps = config.fps,
+            .frame_capacity = encoded.frame_capacity,
+            .tiles = config.video == .tiles,
+            .force_keyframe = &video_encoder.force_keyframe,
+        },
+    };
+    var capture_started = false;
+    errdefer if (capture_started) {
+        desktop.capture.stop();
+    };
+    // C keeps a pointer to `desktop.capture`, so it must be started only after
+    // the Desktop allocation is in its final, stable location.
+    // Keep the portal request at the display rate even when the encoder target
+    // is lower; Mutter's frame limiter does better at its maximum rate.
+    const capture_fps = @max(config.fps, 60);
+    fd_owned = false;
+    pw.Capture.start(
+        fd,
+        null,
+        stream.node_id,
+        stream.width,
+        stream.height,
+        capture_fps,
+        .{ .user = slot, .on_frame = onFrame },
+        &desktop.capture,
+    ) catch |err| {
+        std.debug.print("zync: PipeWire start failed: {s}\n", .{@errorName(err)});
+        return err;
+    };
+    capture_started = true;
+    desktop.description = video_encoder.decoderDescription() catch |err| {
+        std.debug.print("zync: encoder setup failed: {s}\n", .{@errorName(err)});
+        return err;
+    };
+    errdefer allocator.free(desktop.description);
+    desktop.live.description = desktop.description;
+    desktop.thread = std.Thread.spawn(.{}, encoder.Loop.run, .{&desktop.loop}) catch |err| {
+        std.debug.print("zync: encoder thread failed: {s}\n", .{@errorName(err)});
+        return err;
+    };
+    return desktop;
+}
+
+fn captureTask(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    slot: *Slot,
+    encoded: *EncodedSlot,
+    control: *CaptureControl,
+    injectors: *InjectorRegistry,
+    lives: *LiveRegistry,
+    address: []const u8,
+    home: []const u8,
+    config: Config,
+) void {
+    const desktop = startDesktop(
+        allocator,
+        io,
+        slot,
+        encoded,
+        control,
+        address,
+        home,
+        config,
+    ) catch return;
+    if (!control.publish(desktop)) {
+        // Shutdown began while startup was finishing; do not publish state
+        // that the server is already tearing down.
+        desktop.deinit();
+        return;
+    }
+    // Browser connections may already exist and have been waiting for input
+    // and video; publish the injector and the H.264 stream config.
+    injectors.set(desktop.injector);
+    lives.set(&desktop.live);
+    std.debug.print("zync: live desktop capture ready\n", .{});
+}
+
+const ConnectionTask = struct {
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    sessions: *session.Store,
+    user: []const u8,
+    peer: []u8,
+    encoded: ?*EncodedSlot,
+    slot: ?*Slot,
+    injectors: *InjectorRegistry,
+    lives: *LiveRegistry,
+    width: u32,
+    height: u32,
+    fps: u32,
+    description: []const u8,
+    transport: conn.Transport,
+    thread: std.Thread = undefined,
+    done: std.atomic.Value(bool) = .init(false),
+
+    fn run(self: *ConnectionTask) void {
+        conn.serve(
+            self.allocator,
+            self.io,
+            self.sessions,
+            self.user,
+            self.peer,
+            self.encoded,
+            self.slot,
+            self.injectors,
+            self.lives,
+            self.width,
+            self.height,
+            self.fps,
+            self.description,
+            self.transport,
+        );
+        self.done.store(true, .release);
+    }
+};
+
+fn reapConnections(allocator: std.mem.Allocator, tasks: *std.ArrayList(*ConnectionTask)) void {
+    var index: usize = 0;
+    while (index < tasks.items.len) {
+        const task = tasks.items[index];
+        if (task.done.load(.acquire)) {
+            task.thread.join();
+            allocator.destroy(task);
+            _ = tasks.swapRemove(index);
+        } else {
+            index += 1;
+        }
+    }
+}
+
+fn stopConnections(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    tasks: *std.ArrayList(*ConnectionTask),
+) void {
+    for (tasks.items) |task| {
+        if (!task.done.load(.acquire)) {
+            task.transport.shutdown(io);
+        }
+    }
+    for (tasks.items) |task| {
+        task.thread.join();
+        allocator.destroy(task);
+    }
+    tasks.clearRetainingCapacity();
+}
+
+/// Accept loop. Each browser gets its own thread, its own socket buffers and
+/// its own TLS state; only the session store is shared.
+pub fn run(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    config: Config,
+    user: []const u8,
+    home: []const u8,
+    dbus_address: ?[]const u8,
+) !void {
+    diag.set(config.debug);
+    var address = try std.Io.net.IpAddress.resolve(io, config.listen, config.port);
+    var listener = try address.listen(io, .{ .reuse_address = true });
+    defer listener.deinit(io);
+
+    var tls_context: ?*tls.SSL_CTX = null;
+    if (!config.insecure_http) {
+        const cert = try expandPath(allocator, config.cert, home);
+        defer allocator.free(cert);
+        const key = try expandPath(allocator, config.key, home);
+        defer allocator.free(key);
+        tls_context = try tls.createContext(allocator, io, cert, key);
+    }
+    defer {
+        if (tls_context) |context| {
+            tls.destroyContext(context);
+        }
+    }
+
+    var sessions = session.Store.init(allocator, io);
+    defer sessions.deinit();
+
+    var slot = Slot.init(allocator, io);
+    defer slot.deinit();
+    var encoded_slot = try EncodedSlot.init(allocator, io, config.max_bitrate);
+    defer encoded_slot.deinit();
+    installSignalHandlers();
+    var control = CaptureControl{ .io = io };
+    var capture_thread: ?std.Thread = null;
+    var injectors = InjectorRegistry{};
+    var lives = LiveRegistry{};
+    var tray_task: ?*tray.Task = null;
+    var tray_url: ?[]u8 = null;
+    var tray_icon: ?[]u8 = null;
+    defer {
+        if (tray_task) |task| {
+            task.stopAndJoin();
+        }
+        if (tray_url) |url| {
+            allocator.free(url);
+        }
+        if (tray_icon) |icon| {
+            allocator.free(icon);
+        }
+    }
+    defer {
+        control.cancelStartup();
+        if (capture_thread) |thread| {
+            thread.join();
+        }
+        injectors.set(null);
+        lives.set(null);
+        if (control.takeDesktop()) |desktop| {
+            desktop.deinit();
+        }
+    }
+    var connections = std.ArrayList(*ConnectionTask).empty;
+    defer connections.deinit(allocator);
+    defer stopConnections(allocator, io, &connections);
+
+    // The portal dialog waits for a person, so capture setup runs in its own
+    // thread. The listener is already up and serves the test picture until
+    // the session has been granted.
+    if (dbus_address) |bus_address| {
+        capture_thread = std.Thread.spawn(.{}, captureTask, .{
+            allocator,
+            io,
+            &slot,
+            &encoded_slot,
+            &control,
+            &injectors,
+            &lives,
+            bus_address,
+            home,
+            config,
+        }) catch |err| {
+            std.debug.print("zync: capture thread failed: {s}\n", .{@errorName(err)});
+            return;
+        };
+    }
+
+    const out = std.Io.File.stdout();
+    var line: [160]u8 = undefined;
+    const mode: []const u8 = if (tls_context != null) "HTTPS" else "plain HTTP, loopback only";
+    try out.writeStreamingAll(io, try std.fmt.bufPrint(
+        &line,
+        "zync: listening on {s}:{d} ({s})\n",
+        .{ config.listen, config.port, mode },
+    ));
+
+    if (dbus_address) |bus_address| {
+        if (publicUrl(allocator, io, config)) |url| {
+            tray_url = url;
+            if (findIconPath(allocator, io, home)) |icon| {
+                tray_icon = icon;
+            }
+            tray_task = tray.start(.{
+                .allocator = allocator,
+                .io = io,
+                .dbus_address = bus_address,
+                .url = url,
+                .icon_path = tray_icon orelse "",
+                .stop = &shutdown_requested,
+            });
+            if (tray_task == null) {
+                allocator.free(url);
+                tray_url = null;
+                if (tray_icon) |icon| {
+                    allocator.free(icon);
+                    tray_icon = null;
+                }
+            }
+        } else |err| {
+            std.debug.print("zync: could not build tray URL: {s}\n", .{@errorName(err)});
+        }
+    }
+
+    var connection_limit_logged = false;
+    while (!shutdown_requested.load(.acquire)) {
+        reapConnections(allocator, &connections);
+        if (connections.items.len < max_connections) {
+            connection_limit_logged = false;
+        }
+        var poll_fds = [_]std.posix.pollfd{.{
+            .fd = listener.socket.handle,
+            .events = std.posix.POLL.IN,
+            .revents = 0,
+        }};
+        // Poll with a timeout so SIGINT/SIGTERM stops the loop promptly;
+        // std.Io's accept retries EINTR internally and would otherwise block.
+        const ready = std.posix.poll(&poll_fds, 100) catch |err| {
+            std.debug.print("zync: listener poll failed: {s}\n", .{@errorName(err)});
+            std.Io.sleep(io, std.Io.Duration.fromMilliseconds(50), .awake) catch break;
+            continue;
+        };
+        if (ready == 0) {
+            continue;
+        }
+        const stream = listener.accept(io) catch |err| {
+            if (shutdown_requested.load(.acquire)) {
+                break;
+            }
+            std.debug.print("zync: accept failed: {s}\n", .{@errorName(err)});
+            continue;
+        };
+        if (connections.items.len >= max_connections) {
+            stream.close(io);
+            if (!connection_limit_logged) {
+                std.debug.print("zync: connection limit reached ({d})\n", .{max_connections});
+                connection_limit_logged = true;
+            }
+            continue;
+        }
+        var peer_buffer: [80]u8 = undefined;
+        var peer_writer = std.Io.Writer.fixed(&peer_buffer);
+        stream.socket.address.format(&peer_writer) catch {
+            @memcpy(peer_buffer[0..9], "unknown:0");
+            peer_writer.end = 9;
+        };
+        const peer = try allocator.dupe(u8, peer_buffer[0..peer_writer.end]);
+
+        var transport: conn.Transport = undefined;
+        if (tls_context) |context| {
+            const connection = tls.Connection.init(allocator, io, context, stream) catch |err| {
+                std.debug.print("zync: TLS setup failed: {s}\n", .{@errorName(err)});
+                allocator.free(peer);
+                stream.close(io);
+                continue;
+            };
+            transport = .{ .tls = connection };
+        } else {
+            transport = .{ .plain = stream };
+        }
+
+        const info = control.info();
+        const width = info.width;
+        const height = info.height;
+        const fps = info.fps;
+        const description = info.description;
+
+        try connections.ensureUnusedCapacity(allocator, 1);
+        const task = try allocator.create(ConnectionTask);
+        task.* = .{
+            .allocator = allocator,
+            .io = io,
+            .sessions = &sessions,
+            .user = user,
+            .peer = peer,
+            .encoded = &encoded_slot,
+            .slot = &slot,
+            .injectors = &injectors,
+            .lives = &lives,
+            .width = width,
+            .height = height,
+            .fps = fps,
+            .description = description,
+            .transport = transport,
+        };
+        task.thread = std.Thread.spawn(.{}, ConnectionTask.run, .{task}) catch |err| {
+            std.debug.print("zync: could not start connection thread: {s}\n", .{@errorName(err)});
+            allocator.destroy(task);
+            allocator.free(peer);
+            switch (transport) {
+                .plain => |s| s.close(io),
+                .tls => |c| c.deinit(),
+            }
+            continue;
+        };
+        connections.appendAssumeCapacity(task);
+    }
+
+    std.debug.print("zync: shutting down\n", .{});
+}
+
+fn expandPath(allocator: std.mem.Allocator, path: []const u8, home: []const u8) ![]u8 {
+    if (std.mem.startsWith(u8, path, "~/")) {
+        return std.fs.path.join(allocator, &.{ home, path[2..] });
+    }
+    return allocator.dupe(u8, path);
+}
+
+fn hostnameFallback(allocator: std.mem.Allocator) ?[]u8 {
+    var buffer: [std.posix.HOST_NAME_MAX]u8 = undefined;
+    const name = std.posix.gethostname(&buffer) catch return null;
+    if (name.len == 0) {
+        return null;
+    }
+    return allocator.dupe(u8, name) catch null;
+}
+
+fn detectLanAddress(allocator: std.mem.Allocator, io: std.Io) ?[]u8 {
+    const result = std.process.run(allocator, io, .{
+        .argv = &.{ "hostname", "-I" },
+        .stdout_limit = .limited(256),
+        .stderr_limit = .limited(256),
+    }) catch |err| {
+        std.debug.print("zync: could not query LAN address: {s}\n", .{@errorName(err)});
+        return hostnameFallback(allocator);
+    };
+    defer allocator.free(result.stdout);
+    defer allocator.free(result.stderr);
+    var tokens = std.mem.tokenizeAny(u8, result.stdout, " \t\r\n");
+    var first: ?[]const u8 = null;
+    while (tokens.next()) |token| {
+        if (token.len == 0) {
+            continue;
+        }
+        if (std.mem.indexOfScalar(u8, token, ':') == null) {
+            return allocator.dupe(u8, token) catch null;
+        }
+        if (first == null) {
+            first = token;
+        }
+    }
+    if (first) |token| {
+        return allocator.dupe(u8, token) catch null;
+    }
+    return hostnameFallback(allocator);
+}
+
+fn publicUrl(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    config: Config,
+) ![]u8 {
+    const scheme: []const u8 = if (config.insecure_http) "http" else "https";
+    var host: []const u8 = config.listen;
+    var owned: ?[]u8 = null;
+    if (std.mem.eql(u8, host, "0.0.0.0") or
+        std.mem.eql(u8, host, "::") or host.len == 0)
+    {
+        owned = detectLanAddress(allocator, io);
+        host = owned orelse "localhost";
+    }
+    defer if (owned) |value| allocator.free(value);
+    if (std.mem.indexOfScalar(u8, host, ':') != null and host[0] != '[') {
+        return std.fmt.allocPrint(
+            allocator,
+            "{s}://[{s}]:{d}",
+            .{ scheme, host, config.port },
+        );
+    }
+    return std.fmt.allocPrint(
+        allocator,
+        "{s}://{s}:{d}",
+        .{ scheme, host, config.port },
+    );
+}
+
+fn findIconPath(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    home: []const u8,
+) ?[]u8 {
+    const home_icon = std.fs.path.join(
+        allocator,
+        &.{ home, ".local/share/icons/hicolor/128x128/apps/zync.png" },
+    ) catch null;
+    if (home_icon) |path| {
+        if (iconExists(io, path)) {
+            return path;
+        }
+        allocator.free(path);
+    }
+    const system_icon = "/usr/share/icons/hicolor/128x128/apps/zync.png";
+    if (iconExists(io, system_icon)) {
+        return allocator.dupe(u8, system_icon) catch null;
+    }
+    const relative = [_][]const u8{ "src/web/zync.png", "web/zync.png" };
+    for (relative) |path| {
+        std.Io.Dir.cwd().access(io, path, .{}) catch continue;
+        const resolved = std.Io.Dir.cwd().realPathFileAlloc(
+            io,
+            path,
+            allocator,
+        ) catch continue;
+        return resolved[0..resolved.len];
+    }
+    return null;
+}
+
+fn iconExists(io: std.Io, path: []const u8) bool {
+    std.Io.Dir.cwd().access(io, path, .{}) catch return false;
+    return true;
+}

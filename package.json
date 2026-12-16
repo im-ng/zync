@@ -1,0 +1,17 @@
+{
+  "name": "zync-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VitePress site for Zync, a local remote desktop server on the web.",
+  "devDependencies": {
+    "vitepress": "2.0.0-alpha.12",
+    "vitepress-plugin-mermaid": "2.0.17",
+    "mermaid": "11.12.1"
+  },
+  "scripts": {
+    "docs:dev": "vitepress dev docs --host",
+    "docs:build": "./scripts/sync-docs.sh && vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  }
+}
