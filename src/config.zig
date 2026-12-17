@@ -9,6 +9,8 @@ pub const GpuMode = enum {
 
 pub const VideoMode = enum {
     h264,
+    vp9,
+    vp8,
     tiles,
 };
 
@@ -22,7 +24,7 @@ pub const Config = struct {
     max_bitrate: u32 = 12000,
     fps: u8 = 60,
     video: VideoMode = .h264,
-    gpu: GpuMode = .auto,
+    gpu: GpuMode = .cpu,
     insecure_http: bool = false,
     debug: bool = false,
 
@@ -64,6 +66,8 @@ test "default port is 7731" {
 
 test "defaults validate" {
     try (Config{}).validate();
+    try std.testing.expectEqual(VideoMode.h264, (Config{}).video);
+    try std.testing.expectEqual(GpuMode.cpu, (Config{}).gpu);
 }
 
 test "insecure http is limited to loopback" {

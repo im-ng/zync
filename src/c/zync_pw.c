@@ -29,10 +29,10 @@
  * negotiates on this machine. */
 #define ZYNC_INTEL_Y_TILED 0x0100000000000002ULL
 #define ZYNC_MAX_MAPS 16
-/* Four portal buffers are enough for the capture ring. Every additional
- * buffer is an 8 MiB Dmabuf mapping kept for the stream lifetime, so keeping
- * this small saves memory without starving the 60 fps capture path. */
-#define ZYNC_PW_BUFFERS 4
+/* Two portal buffers cover producer/consumer handoff because on_process
+ * copies the frame and immediately requeues the buffer. Every additional
+ * 1080p Dmabuf mapping costs about 8 MiB for the stream lifetime. */
+#define ZYNC_PW_BUFFERS 2
 
 struct zync_mapping {
     int fd;
@@ -391,6 +391,27 @@ int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
 
     *out = pw;
     return 0;
+}
+
+void zync_pw_set_active(struct zync_pw *pw, int active) {
+    if (pw == NULL || pw->loop == NULL || pw->stream == NULL) {
+        return;
+    }
+    pw_thread_loop_lock(pw->loop);
+    pw_stream_set_active(pw->stream, active != 0);
+    if (!active) {
+        /* No viewer is connected. Drop the cached dmabuf mappings and the
+         * de-tile scratch buffer; they are recreated on the next viewer with
+         * no work while idle. */
+        for (size_t i = 0; i < pw->map_count; i++) {
+            munmap(pw->maps[i].addr, pw->maps[i].len);
+        }
+        pw->map_count = 0;
+        free(pw->linear);
+        pw->linear = NULL;
+        pw->linear_size = 0;
+    }
+    pw_thread_loop_unlock(pw->loop);
 }
 
 void zync_pw_stop(struct zync_pw *pw) {

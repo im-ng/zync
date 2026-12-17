@@ -1,5 +1,5 @@
-/* Fallback when FFmpeg development headers or libraries are not available at
- * build time. The CPU x264 encoder still works; GPU mode reports unavailable. */
+/* Fallback when Zync is built with -Dgpu=false. OpenH264 and libvpx remain
+ * available; hardware H.264 reports unavailable. */
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,8 +10,7 @@ struct zync_hw {
 };
 
 static const char *unavailable =
-    "built without FFmpeg development libraries (install libavcodec-dev, "
-    "libavutil-dev, and libswscale-dev)";
+    "built with -Dgpu=false (hardware H.264 disabled)";
 
 const char *zync_hw_last_error(void) {
     return unavailable;

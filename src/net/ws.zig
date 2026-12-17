@@ -66,10 +66,12 @@ pub const Session = struct {
     }
 
     /// Send frames until the socket closes. The real desktop is streamed as
-    /// H.264 (decoded by WebCodecs); the zlib raw format and the built-in
-    /// test picture remain as fallbacks before the encoder is ready.
+    /// H.264 or VP9 (decoded by WebCodecs); the zlib raw format and the
+    /// built-in test picture remain as fallbacks before the encoder is ready.
     pub fn sendPictures(self: *Session) void {
-        // The raw/test fallback is paced at 20 fps; H.264 waits on the
+        if (self.slot) |slot| slot.addViewer();
+        defer if (self.slot) |slot| slot.removeViewer();
+        // The raw/test fallback is paced at 20 fps; encoded video waits on the
         // EncodedSlot condition and wakes as soon as a frame is published.
         const raw_interval = std.Io.Duration.fromNanoseconds(std.time.ns_per_s / 20);
         const diag_enabled = diag.on();
@@ -77,9 +79,17 @@ pub const Session = struct {
         var next_ping = next_at;
         var seen_raw: u64 = 0;
         var have_raw = false;
-        // The initial hello already advertised H.264 when capture was live at
-        // connect time; otherwise send a second hello when it comes up.
-        var announced_video = self.description.len > 0;
+        // The initial hello already advertised the live video when capture
+        // was ready at connect time; otherwise send a second hello when it
+        // comes up.
+        var announced_video = self.description.len > 0 or blk: {
+            if (self.lives) |lives| {
+                if (lives.get()) |live| {
+                    break :blk live.tiles or live.vp9 or live.vp8 or live.description.len > 0;
+                }
+            }
+            break :blk false;
+        };
         // Inter-coded frames chain together, so a viewer must start on an
         // IDR. Tile updates are self-contained, but a new viewer still needs
         // one full refresh before delta tiles.
@@ -109,7 +119,8 @@ pub const Session = struct {
             const now = std.Io.Timestamp.now(self.io, .awake);
             const live_config: ?*const Live = if (self.lives) |registry| registry.get() else null;
             const video_ready = live_config != null and
-                (live_config.?.tiles or live_config.?.description.len > 0);
+                (live_config.?.tiles or live_config.?.vp9 or live_config.?.vp8 or
+                    live_config.?.description.len > 0);
             var paced = false;
             var wait_encoded: ?*EncodedSlot = null;
             var wait_sequence: u64 = 0;
@@ -122,6 +133,22 @@ pub const Session = struct {
                     if (config.tiles) {
                         self.sendHelloFields(
                             "tiles",
+                            config.width,
+                            config.height,
+                            config.fps,
+                            "",
+                        ) catch break;
+                    } else if (config.vp9) {
+                        self.sendHelloFields(
+                            "vp9",
+                            config.width,
+                            config.height,
+                            config.fps,
+                            "",
+                        ) catch break;
+                    } else if (config.vp8) {
+                        self.sendHelloFields(
+                            "vp8",
                             config.width,
                             config.height,
                             config.fps,
@@ -160,7 +187,7 @@ pub const Session = struct {
                             var header: [24]u8 = undefined;
                             frameHeader(
                                 &header,
-                                if (config.tiles) 2 else 0,
+                                if (config.tiles) 2 else if (config.vp9) 3 else if (config.vp8) 4 else 0,
                                 config.width,
                                 config.height,
                                 @intCast(now.toMicroseconds()),
@@ -324,7 +351,11 @@ pub const Session = struct {
             break :blk written;
         } else "";
         var codec_buffer: [16]u8 = undefined;
-        const codec: []const u8 = if (description.len > 6) blk: {
+        const codec: []const u8 = if (std.mem.eql(u8, video, "vp9"))
+            "vp09.00.51.08"
+        else if (std.mem.eql(u8, video, "vp8"))
+            "vp8"
+        else if (description.len > 6) blk: {
             const hex = "0123456789ABCDEF";
             const bytes = [_]u8{
                 description[1], description[2], description[3],
@@ -345,6 +376,28 @@ pub const Session = struct {
     }
 
     pub fn sendHello(self: *Session) !void {
+        if (self.lives) |lives| {
+            if (lives.get()) |live| {
+                if (live.tiles) {
+                    return self.sendHelloFields("tiles", live.width, live.height, live.fps, "");
+                }
+                if (live.vp9) {
+                    return self.sendHelloFields("vp9", live.width, live.height, live.fps, "");
+                }
+                if (live.vp8) {
+                    return self.sendHelloFields("vp8", live.width, live.height, live.fps, "");
+                }
+                if (live.description.len > 0) {
+                    return self.sendHelloFields(
+                        "h264",
+                        live.width,
+                        live.height,
+                        live.fps,
+                        live.description,
+                    );
+                }
+            }
+        }
         const video: []const u8 = if (self.description.len > 0) "h264" else "raw";
         try self.sendHelloFields(video, self.width, self.height, self.fps, self.description);
     }

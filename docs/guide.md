@@ -17,8 +17,7 @@ Build and run on the Linux desktop that owns the GNOME session:
 ```bash
 sudo apt-get install -y \
   libpipewire-0.3-dev libspa-0.2-dev \
-  libpam0g-dev libssl-dev libx264-dev \
-  libavcodec-dev libavutil-dev libswscale-dev libva-dev \
+  libpam0g-dev libssl-dev libvpx-dev libopenh264-dev libva-dev \
   libturbojpeg0-dev
 ```
 
@@ -29,6 +28,27 @@ For Linux distribution support and the QEMU test matrix, see [Testing on VMs](./
 The browser client also works on macOS; see [macOS](./macos.md). 
 
 You can install the libraries, Zig, and Zync in one step with `scripts/install.sh`.
+
+## Install from a GitHub Release
+
+If you do not want to build from source, install the prebuilt `.deb` for
+**amd64** or **arm64** from GitHub Releases:
+
+```bash
+curl -fsSL https://im-ng.github.io/zync/install.sh | sh
+```
+
+Or run the installer from a checkout/version explicitly:
+
+```bash
+docs/public/install.sh
+docs/public/install.sh --version v0.1.0
+docs/public/install.sh --dry-run
+```
+
+The installer verifies the `.deb` checksum and installs it through apt/dpkg. The
+package uses the default configuration (OpenH264 H.264, port 7731) and its runtime
+dependencies are resolved from your distribution repositories.
 
 ## Set up a fresh machine
 
@@ -53,7 +73,7 @@ mkcert -cert-file ~/.config/zync/zync.pem \
 4. Build in release mode:
 
 ```bash
-zig build --release=safe --summary all
+zig build -Doptimize=ReleaseFast --summary all
 ```
 
 5. Run inside the logged-in GNOME session:
@@ -69,14 +89,15 @@ zig build --release=safe --summary all
 
 ## Debian package
 
-Build and install the package:
+Install a released package with `docs/public/install.sh` (or the site
+`install.sh` served at https://im-ng.github.io/zync/install.sh), or build and install a package locally:
 
 ```bash
 scripts/build-deb.sh
-sudo apt install ./dist/zync_0.1.0-1_amd64.deb
+sudo apt install "./dist/zync_0.1.0-1_$(dpkg --print-architecture).deb"
 ```
 
-The package installs the binary, tray icon, and the systemd user service enabled for `graphical-session.target`. 
+The package installs the binary, tray icon, and the systemd user service enabled for `graphical-session.target`. It uses the default OpenH264 H.264 configuration; hardware H.264 remains opt-in.
 
 Install `gnome-shell-extension-appindicator` if the tray icon does not appear. Log out and back in, or start it now:
 
@@ -90,32 +111,50 @@ The tray icon shows **Zync** in the top bar with **Open in browser** and **Quit 
 
 ## Running from the checkout
 
+For a quick default development run (Debug build, default OpenH264 encoder):
+
 ```bash
-scripts/run-local.sh
+scripts/dev-default.sh
+scripts/dev-default.sh --debug
+scripts/dev-default.sh --listen 127.0.0.1 --insecure-http
 ```
 
-Pass flags after `--` when needed, for example:
+`scripts/run-local.sh` builds in ReleaseFast and runs Zync. Pass flags directly
+or after `--` when needed, for example:
 
 ```bash
 scripts/run-local.sh --listen 127.0.0.1 --insecure-http
+scripts/run-local.sh --video h264 --gpu vaapi
+scripts/run-local.sh --video h264 --gpu cpu
 scripts/run-local.sh --video tiles
-scripts/run-local.sh --gpu cpu
 ```
 
 ## Video modes
 
-- **`h264` (default):** H.264 with WebCodecs. GPU mode uses VA-API on Intel/AMD or NVENC on NVIDIA, with x264 fallback.
+- **`h264` (default):** H.264 with WebCodecs.
+  - `--gpu cpu` (default) uses OpenH264 software encoding: ~30–50 MB at 1080p, ~5 ms/frame on a 6-core desktop CPU. It requires `libopenh264-dev` at build time.
+  - `--gpu auto` tries direct VA-API on Intel/AMD, then dynamically loaded NVENC on NVIDIA, and fails if neither hardware encoder is available.
+  - `--gpu vaapi` and `--gpu nvenc` select one direct hardware backend and fail if it is unavailable.
+  - Nothing falls back between OpenH264 and the hardware encoders automatically.
+- **`vp9` (optional):** VP9 using libvpx software encoding and WebCodecs. Select it with `--video vp9`; `--gpu` is ignored. It allocates about 120 MB at init and ~180 MB while encoding 1080p, but gives better compression than VP8. Zync never falls back to H.264.
+- **`vp8` (optional):** VP8 using libvpx and WebCodecs. Select it with `--video vp8`; it keeps the libvpx working set around 60–80 MB at 1080p. Zync never falls back between codecs automatically.
 - **`tiles` (experimental):** changed 256×256 JPEG tiles, similar to VNC/SPICE. 
-  It uses `libturbojpeg` and requires a build with its development files. It is not the default, and the packaged service uses `h264` with `vaapi` on this machine.
+  It uses `libturbojpeg` and requires a build with its development files. It is not the default, and the packaged service uses OpenH264 H.264 by default.
+
+> [!NOTE]
+> Zync does not implement video encoding itself. Default CPU H.264 encoding uses OpenH264 (BSD-2-Clause). Direct hardware H.264 uses libva/libva-drm (MIT) for VA-API or dynamically loads the NVIDIA driver's NVENC interface; the vendored NVIDIA `nvEncodeAPI.h` header is MIT. Optional VP9/VP8 use libvpx (BSD-3-Clause), and tile mode uses libturbojpeg (BSD-3-Clause). No GPL libraries are linked: x264 and FFmpeg have been removed, with only a dormant x264 C stub compiled and never called. See [Video encoding and library licenses](./limitations.md#video-encoding-and-library-licenses).
 
 Check the active mode in the log:
 
 ```text
+zync: video encoder: cpu (openh264)
 zync: video encoder: vaapi (gpu)
-zync: video encoder: cpu (x264)
+zync: video encoder: nvenc (gpu)
+zync: video encoder: vp9 (libvpx)
+zync: video encoder: vp8 (libvpx)
 ```
 
-The first line means GPU VA-API H.264. `tiles (jpeg)` appears only when tile mode is built and selected with `--video tiles`.
+The first line is the default OpenH264 path; the GPU lines appear when hardware H.264 is explicitly selected with `--gpu auto`/`vaapi`/`nvenc`; `vp9 (libvpx)` and `vp8 (libvpx)` appear when selected with `--video vp9`/`vp8`; `tiles (jpeg)` appears only with `--video tiles`.
 
 ## Current limits
 
@@ -123,7 +162,9 @@ The first line means GPU VA-API H.264. `tiles (jpeg)` appears only when tile mod
 | ---- | ------ |
 | Gateway CLI, capture, input, HTTPS, logout | Working |
 | Tray icon, startup notification, Debian package, login service | Working |
-| GPU H.264 path | Working (VA-API confirmed on Intel UHD 630; NVENC path present) |
+| H.264 mode (OpenH264) | Default; requires `libopenh264-dev` at build time; ~30–50 MB at 1080p |
+| Hardware H.264 path | Opt-in with `--gpu auto`/`vaapi`/`nvenc`; direct VA-API verified on Intel UHD 630, direct NVENC compile/load verified (requires NVIDIA runtime for testing) |
+| VP9 / VP8 modes | Optional `--video vp9` / `--video vp8`; require `libvpx` at build time |
 | Tile mode | Experimental; requires `libturbojpeg` at build time; not default |
 | Metadata cursor overlay, adaptive bitrate | Not implemented |
 | Smooth 60 fps on GNOME 48.7 portal | Backported Mutter patch available; log out/in after installing the user-level override |

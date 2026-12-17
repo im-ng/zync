@@ -8,7 +8,7 @@ import { withBase } from "vitepress/client";
 const facts = [
   "HTTPS :7731",
   "GNOME Wayland",
-  "GPU H.264 + x264 fallback",
+  "OpenH264 default + direct GPU H.264",
   "PAM login",
   "no client install",
 ];
@@ -17,12 +17,12 @@ const features = [
   {
     icon: "binary",
     title: "One small binary",
-    body: "Capture, GPU H.264 (VA-API / NVENC) with x264 fallback, OpenSSL TLS, PAM login, tray icon and the web UI all live in zync. Build it with Zig 0.17.0 and run it on the Linux desktop.",
+    body: "Capture, OpenH264 CPU H.264 by default, direct hardware H.264 (VA-API / dynamically loaded NVENC), optional VP9/VP8 via libvpx, OpenSSL TLS, PAM login, tray icon and the web UI all live in zync. No GPL codec libraries are linked. Build it with Zig 0.17.0 and run it on the Linux desktop.",
   },
   {
     icon: "browser",
     title: "Browser only on the client",
-    body: "Frames travel over WebSocket as H.264 and decode with WebCodecs. An experimental JPEG tile mode is there when built with libturbojpeg. No app, plugin or emulator on the client.",
+    body: "Frames travel over WebSocket as H.264 by default (OpenH264 or direct hardware), or VP9/VP8, and decode with WebCodecs. An experimental JPEG tile mode is there when built with libturbojpeg. No app, plugin or emulator on the client.",
   },
   {
     icon: "lock",
@@ -58,9 +58,8 @@ mkcert \\
     command: "zig build -Doptimize=ReleaseFast && ./zig-out/bin/zync",
     code: `sudo apt-get install -y \\
   libpipewire-0.3-dev libspa-0.2-dev \\
-  libpam0g-dev libssl-dev libx264-dev \\
-  libavcodec-dev libavutil-dev \\
-  libswscale-dev libva-dev libturbojpeg0-dev
+  libpam0g-dev libssl-dev libvpx-dev libopenh264-dev \\
+  libva-dev libturbojpeg0-dev
 
 zig build -Doptimize=ReleaseFast
 ./zig-out/bin/zync`,
@@ -174,8 +173,8 @@ const flow = [
   },
   {
     title: "zync :7731",
-    detail: "Frames become I420; VA-API, NVENC or x264 encodes H.264 with no B-frames, and the fixed EncodedSlot ring keeps each browser queue fresh.",
-    chips: ["VA-API / NVENC", "x264 fallback"],
+    detail: "Frames encode as H.264 via OpenH264 by default, or direct VA-API/NVENC hardware, or optional VP9/VP8 via libvpx; the fixed EncodedSlot ring keeps each browser queue fresh.",
+    chips: ["OpenH264 default", "VA-API / NVENC"],
   },
   {
     title: "Browser tab",
@@ -190,8 +189,8 @@ const flow = [
 ];
 
 const worksNow = [
-  "Live GNOME Wayland desktop as H.264 in the browser",
-  "GPU H.264 via VA-API or NVENC, with x264 CPU fallback",
+  "Live GNOME Wayland desktop as H.264 by default (plus optional VP9/VP8)",
+  "OpenH264 CPU by default; direct VA-API/NVENC hardware opt-in",
   "Keyboard, mouse motion, buttons, drag and wheel",
   "Linux password login via PAM with session cookies",
   "HTTPS by default on port 7731; plain HTTP loopback-only",
@@ -205,7 +204,7 @@ const keepInMind = [
   "Lock screen and login screen cannot be captured from a user session",
   "No audio, clipboard, multi-monitor, metadata cursor overlay or adaptive bitrate",
   "LAN only: no cloud relay and no NAT traversal",
-  "Build on the Linux machine; GPU needs FFmpeg dev libraries and tile mode needs libturbojpeg",
+  "Build on the Linux machine; VA-API needs libva-dev, NVENC needs the NVIDIA runtime driver, and tile mode needs libturbojpeg",
   "Smooth 60 fps on GNOME 48.7 may need the bundled Mutter patch",
   "Trust the mkcert root CA once on every client device",
 ];

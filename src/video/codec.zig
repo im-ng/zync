@@ -1,21 +1,32 @@
 const std = @import("std");
 const config = @import("../config.zig");
-const x264 = @import("x264.zig");
+const vp9 = @import("vp9.zig");
+const vp8 = @import("vp8.zig");
+const openh264 = @import("openh264.zig");
 const hw = @import("hw.zig");
 const tile = @import("tile.zig");
 const Plane = @import("convert.zig").Plane;
 
-/// Video encoder facade. It chooses a GPU backend when one is available and
-/// falls back to the software x264 encoder otherwise. Tile mode uses changed
-/// JPEG tiles instead of a video codec, matching the VNC/SPICE approach.
+/// Video encoder facade. H.264 via OpenH264 software encoding is the default
+/// (`--video h264 --gpu cpu`). Hardware H.264 is opt-in: direct VA-API or
+/// dynamically loaded NVENC with `--gpu auto`/`vaapi`/`nvenc`. VP9 and VP8 are
+/// optional libvpx modes. Zync never falls back between encoders
+/// automatically. Tile mode uses changed JPEG tiles instead of a video codec,
+/// matching the VNC/SPICE approach.
 pub const Encoder = struct {
     allocator: std.mem.Allocator,
     width: u32,
     height: u32,
     fps: u32,
-    x264_encoder: ?x264.Encoder = null,
+    bitrate_kbps: u32,
+    mode: config.GpuMode,
+    video_mode: config.VideoMode,
+    vp9_encoder: ?vp9.Encoder = null,
+    vp8_encoder: ?vp8.Encoder = null,
+    openh264_encoder: ?openh264.Encoder = null,
     hw_encoder: ?hw.Encoder = null,
     tile_encoder: ?tile.Encoder = null,
+    suspended: bool = false,
     force_keyframe: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 
     pub fn init(
@@ -27,16 +38,25 @@ pub const Encoder = struct {
         mode: config.GpuMode,
         video_mode: config.VideoMode,
     ) !Encoder {
-        if (video_mode == .tiles) {
-            if (tile.Encoder.init(width, height, 75)) |encoder| {
+        var encoder = Encoder{
+            .allocator = allocator,
+            .width = width,
+            .height = height,
+            .fps = fps,
+            .bitrate_kbps = bitrate_kbps,
+            .mode = mode,
+            .video_mode = video_mode,
+        };
+        try encoder.start();
+        return encoder;
+    }
+
+    fn start(self: *Encoder) !void {
+        if (self.video_mode == .tiles) {
+            if (tile.Encoder.init(self.width, self.height, 75)) |encoder| {
                 std.debug.print("zync: video encoder: {s}\n", .{encoder.backendName()});
-                return .{
-                    .allocator = allocator,
-                    .width = width,
-                    .height = height,
-                    .fps = fps,
-                    .tile_encoder = encoder,
-                };
+                self.tile_encoder = encoder;
+                return;
             } else |err| {
                 std.debug.print(
                     "zync: tile encoder unavailable ({s})\n",
@@ -45,45 +65,73 @@ pub const Encoder = struct {
                 return err;
             }
         }
-        if (mode != .cpu) {
-            const backend: hw.Backend = switch (mode) {
-                .auto => .auto,
-                .vaapi => .vaapi,
-                .nvenc => .nvenc,
-                .cpu => unreachable,
-            };
-            if (hw.Encoder.init(backend, width, height, fps, bitrate_kbps)) |encoder| {
-                std.debug.print("zync: video encoder: {s} (gpu)\n", .{encoder.backendName()});
-                return .{
-                    .allocator = allocator,
-                    .width = width,
-                    .height = height,
-                    .fps = fps,
-                    .hw_encoder = encoder,
-                };
+        if (self.video_mode == .vp9) {
+            if (vp9.Encoder.init(self.width, self.height, self.fps, self.bitrate_kbps)) |encoder| {
+                std.debug.print("zync: video encoder: vp9 (libvpx)\n", .{});
+                self.vp9_encoder = encoder;
+                return;
             } else |err| {
-                if (mode != .auto) {
-                    std.debug.print("zync: GPU encoder unavailable: {s}\n", .{hw.lastError()});
-                    return err;
-                }
                 std.debug.print(
-                    "zync: GPU encoder unavailable ({s}); using CPU x264\n",
-                    .{hw.lastError()},
+                    "zync: VP9 encoder unavailable ({s})\n",
+                    .{vp9.lastError()},
                 );
+                return err;
             }
         }
-        const encoder = try x264.Encoder.init(allocator, width, height, fps, bitrate_kbps);
-        std.debug.print("zync: video encoder: cpu (x264)\n", .{});
-        return .{
-            .allocator = allocator,
-            .width = width,
-            .height = height,
-            .fps = fps,
-            .x264_encoder = encoder,
+        if (self.video_mode == .vp8) {
+            if (vp8.Encoder.init(self.width, self.height, self.fps, self.bitrate_kbps)) |encoder| {
+                std.debug.print("zync: video encoder: vp8 (libvpx)\n", .{});
+                self.vp8_encoder = encoder;
+                return;
+            } else |err| {
+                std.debug.print(
+                    "zync: VP8 encoder unavailable ({s})\n",
+                    .{vp8.lastError()},
+                );
+                return err;
+            }
+        }
+        if (self.mode == .cpu) {
+            if (openh264.Encoder.init(self.width, self.height, self.fps, self.bitrate_kbps)) |encoder| {
+                std.debug.print("zync: video encoder: cpu (openh264)\n", .{});
+                self.openh264_encoder = encoder;
+                return;
+            } else |err| {
+                std.debug.print(
+                    "zync: OpenH264 encoder unavailable ({s})\n",
+                    .{openh264.lastError()},
+                );
+                return err;
+            }
+        }
+        const backend: hw.Backend = switch (self.mode) {
+            .auto => .auto,
+            .vaapi => .vaapi,
+            .nvenc => .nvenc,
+            .cpu => unreachable,
         };
+        if (hw.Encoder.init(backend, self.width, self.height, self.fps, self.bitrate_kbps)) |encoder| {
+            std.debug.print("zync: video encoder: {s} (gpu)\n", .{encoder.backendName()});
+            self.hw_encoder = encoder;
+            return;
+        } else |err| {
+            if (self.mode != .auto) {
+                std.debug.print("zync: GPU encoder unavailable: {s}\n", .{hw.lastError()});
+                return err;
+            }
+            std.debug.print(
+                "zync: GPU encoder unavailable ({s}); refusing to fall back to software H.264 (use --gpu cpu for OpenH264 or --video vp9/vp8 for libvpx)\n",
+                .{hw.lastError()},
+            );
+            return err;
+        }
     }
 
-    pub fn deinit(self: *Encoder) void {
+    /// Free the underlying codec/context while no viewer is connected. The
+    /// facade and its keyframe atomic stay stable so live connections and
+    /// future reconnects keep valid pointers.
+    pub fn release(self: *Encoder) void {
+        if (self.suspended) return;
         if (self.tile_encoder) |*encoder| {
             encoder.deinit();
             self.tile_encoder = null;
@@ -92,10 +140,36 @@ pub const Encoder = struct {
             encoder.deinit();
             self.hw_encoder = null;
         }
-        if (self.x264_encoder) |*encoder| {
+        if (self.openh264_encoder) |*encoder| {
             encoder.deinit();
-            self.x264_encoder = null;
+            self.openh264_encoder = null;
         }
+        if (self.vp9_encoder) |*encoder| {
+            encoder.deinit();
+            self.vp9_encoder = null;
+        }
+        if (self.vp8_encoder) |*encoder| {
+            encoder.deinit();
+            self.vp8_encoder = null;
+        }
+        self.suspended = true;
+    }
+
+    pub fn restart(self: *Encoder) !void {
+        if (!self.suspended) return;
+        self.start() catch |err| {
+            std.debug.print("zync: encoder resume failed: {s}\n", .{@errorName(err)});
+            return err;
+        };
+        self.suspended = false;
+    }
+
+    pub fn isSuspended(self: *const Encoder) bool {
+        return self.suspended;
+    }
+
+    pub fn deinit(self: *Encoder) void {
+        self.release();
     }
 
     pub fn isGpu(self: *const Encoder) bool {
@@ -110,21 +184,36 @@ pub const Encoder = struct {
         if (self.tile_encoder) |*encoder| {
             return encoder.backendName();
         }
+        if (self.vp9_encoder != null) {
+            return "vp9 (libvpx)";
+        }
+        if (self.vp8_encoder != null) {
+            return "vp8 (libvpx)";
+        }
+        if (self.openh264_encoder != null) {
+            return "cpu (openh264)";
+        }
         if (self.hw_encoder) |encoder| {
             return encoder.backendName();
         }
-        return "cpu (x264)";
+        return "none";
     }
 
     pub fn decoderDescription(self: *Encoder) ![]u8 {
         if (self.tile_encoder != null) {
             return self.allocator.alloc(u8, 0);
         }
-        if (self.hw_encoder) |*encoder| {
+        if (self.vp9_encoder != null) {
+            return self.allocator.alloc(u8, 0);
+        }
+        if (self.vp8_encoder != null) {
+            return self.allocator.alloc(u8, 0);
+        }
+        if (self.openh264_encoder) |*encoder| {
             return encoder.decoderDescription(self.allocator);
         }
-        if (self.x264_encoder) |*encoder| {
-            return encoder.decoderDescription();
+        if (self.hw_encoder) |*encoder| {
+            return encoder.decoderDescription(self.allocator);
         }
         return error.EncoderFailed;
     }
@@ -136,11 +225,17 @@ pub const Encoder = struct {
         out: []u8,
         keyframe: *bool,
     ) !?usize {
-        if (self.x264_encoder) |*encoder| {
-            if (self.force_keyframe.swap(false, .acq_rel)) {
-                encoder.requestKeyframe();
-            }
-            return encoder.encodeInto(plane, pts_us, out, keyframe);
+        if (self.vp9_encoder) |*encoder| {
+            const force = self.force_keyframe.swap(false, .acq_rel);
+            return encoder.encodeInto(plane, pts_us, force, out, keyframe);
+        }
+        if (self.vp8_encoder) |*encoder| {
+            const force = self.force_keyframe.swap(false, .acq_rel);
+            return encoder.encodeInto(plane, pts_us, force, out, keyframe);
+        }
+        if (self.openh264_encoder) |*encoder| {
+            const force = self.force_keyframe.swap(false, .acq_rel);
+            return encoder.encodeInto(plane, pts_us, force, out, keyframe);
         }
         return error.EncoderFailed;
     }

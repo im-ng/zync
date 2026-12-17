@@ -73,6 +73,12 @@ install -D -m 0644 "$ROOT/packaging/systemd/zync.service" \
   "$STAGE/usr/lib/systemd/user/zync.service"
 install -D -m 0644 "$ROOT/packaging/debian/copyright" \
   "$STAGE/usr/share/doc/zync/copyright"
+install -D -m 0644 "$ROOT/LICENSE" \
+  "$STAGE/usr/share/doc/zync/LICENSE"
+install -D -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" \
+  "$STAGE/usr/share/doc/zync/third-party-notices.md"
+install -D -m 0755 "$ROOT/scripts/remove.sh" \
+  "$STAGE/usr/bin/zync-remove"
 
 # Global user-unit enable: systemd starts zync with graphical-session.target
 # for every user on the machine. Equivalent to `systemctl --global enable`.
@@ -153,6 +159,8 @@ if [ "$1" = configure ]; then
 fi
 EOF
 chmod 0755 "$STAGE/DEBIAN/postinst"
+install -m 0755 "$ROOT/packaging/debian/prerm" "$STAGE/DEBIAN/prerm"
+install -m 0755 "$ROOT/packaging/debian/postrm" "$STAGE/DEBIAN/postrm"
 
 mkdir -p "$OUT_DIR"
 DEB="$OUT_DIR/zync_${VERSION}-1_${ARCH}.deb"

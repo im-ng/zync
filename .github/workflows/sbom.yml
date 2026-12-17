@@ -1,0 +1,47 @@
+name: SBOM
+
+# Produce a CycloneDX SBOM on every push and PR, and on manual trigger. The
+# artifact is `final-sbom.json`, ready for Dependency-Track / Grype or to attach
+# to a release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Zig 0.17.0
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: "0.17.0"
+
+      - name: Install desktop development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libpam0g-dev libssl-dev \
+            libvpx-dev libopenh264-dev libva-dev \
+            libturbojpeg0-dev
+
+      - name: Generate SBOM
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseFast -Dcpu=baseline
+          ZYNC_BINARY=zig-out/bin/zync ./scripts/gen-sbom.sh
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: zync-sbom
+          path: final-sbom.json
+          retention-days: 14

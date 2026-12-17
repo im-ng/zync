@@ -253,7 +253,7 @@ window.addEventListener('load', () => {
           canvas.width = message.width;
           canvas.height = message.height;
           setStatus(`${message.width}x${message.height} · ${message.video}`);
-          if (message.video === 'h264') {
+          if (message.video === 'h264' || message.video === 'vp9' || message.video === 'vp8') {
             configureDecoder(message.codec, message.description);
           } else if (message.video === 'tiles') {
             if (decoder) {
@@ -291,7 +291,7 @@ window.addEventListener('load', () => {
       return;
     }
     try {
-      if (format === 0 && decoder) {
+      if ((format === 0 || format === 3 || format === 4) && decoder) {
         if (waitingForKey) {
           if (!keyframe) {
             return;

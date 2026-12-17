@@ -1,6 +1,6 @@
 const std = @import("std");
 
-/// x264 is configured to emit length-prefixed NAL units, which is the form
+/// The H.264 encoder is configured to emit length-prefixed NAL units, which is the form
 /// WebCodecs expects. This module builds the avcC decoder description and
 /// concatenates the NALs into one frame payload.
 pub fn description(allocator: std.mem.Allocator, sps: []const u8, pps: []const u8) ![]u8 {
@@ -34,8 +34,8 @@ pub fn description(allocator: std.mem.Allocator, sps: []const u8, pps: []const u
     return out.toOwnedSlice(allocator);
 }
 
-/// Each NAL is already length-prefixed by x264, so a frame is their simple
-/// concatenation. NAL pointers are copied because x264 invalidates them on
+/// Each NAL is already length-prefixed by the encoder, so a frame is their simple
+/// concatenation. NAL pointers are copied because the encoder invalidates them on
 /// the next encode call.
 pub fn frame(allocator: std.mem.Allocator, nals: []const []const u8) ![]u8 {
     var total: usize = 0;

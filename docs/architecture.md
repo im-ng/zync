@@ -12,7 +12,7 @@ flowchart LR
         portal[xdg-desktop-portal]
         pw[PipeWire stream]
         cap[Capture thread]
-        slot[Triple-buffered frame slot]
+        slot[Double-buffered frame slot]
         enc[Encoder thread]
         ring[Fixed encoded-frame ring]
         zync[zync on port 7731]
@@ -35,7 +35,7 @@ flowchart LR
 | Main | 1 | Listener polling, connection acceptance, and coordinated shutdown. |
 | Connection | 1 per browser | One socket, its TLS state, WebSocket reader, and one frame sender. |
 | Capture | 1 | The PipeWire stream loop and Dmabuf publishing. |
-| Encoder | 1 | Colour conversion and H.264 encoding, or tile change detection and JPEG encoding. |
+| Encoder | 1 | Colour conversion and H.264 encoding via OpenH264 by default (or direct VA-API/NVENC or libvpx VP9/VP8 when selected), or tile change detection and JPEG encoding. |
 | Injector | 1 | D-Bus delivery of input events. |
 | Tray | 1 | StatusNotifierItem and DBusMenu objects on the session bus, plus the startup notification. |
 
@@ -43,16 +43,19 @@ flowchart LR
 
 - Zync asks GNOME for linear Dmabufs first (`modifier = 0`).
 - If the portal returns Intel Y-tiled buffers, `src/c/zync_pw.c` uses the CPU Y-tile de-tiler as a fallback.
-- Each Dmabuf is mapped once and kept mapped until the stream stops.
-- `Slot` holds three fixed frame buffers. Capture writes a free buffer while the encoder reads the newest buffer, so there is no per-frame frame copy or allocator work.
-- The encoder writes output into a fixed buffer and publishes into a four-entry `EncodedSlot` ring sized from `--max-bitrate`. The portal stream requests four PipeWire buffers instead of eight to keep Dmabuf mappings low.
-- Each browser sender keeps its own sequence cursor. H.264 deltas are sent in order; a backlog overflow asks for a fresh IDR. Tile packets are self-contained.
+- Each Dmabuf is mapped once while viewers are connected. When the last browser disconnects, the PipeWire stream is paused and its dmabuf mappings, de-tile scratch buffer, packed capture-slot buffers, I420/encoder output buffers, and the codec/library context are released; they are recreated on demand for the next viewer.
+- `Slot` holds two fixed frame buffers. Capture writes a free buffer while the encoder reads the newest buffer; if both buffers are busy, that capture is dropped instead of blocking PipeWire or overwriting a reader. There is no per-frame allocation.
+- The encoder writes output into a fixed buffer and publishes into a four-entry `EncodedSlot` ring; each slot is sized from `--max-bitrate` with a 1 MiB floor. The portal stream requests two PipeWire buffers to keep 1080p Dmabuf mappings to about 16 MiB.
+- Each browser sender keeps its own sequence cursor. Encoded video frames are sent in order; a backlog overflow asks for a fresh keyframe. Tile packets are self-contained.
 
 ## Video paths
 
-- **H.264 (default):** GPU mode chooses VA-API on Intel/AMD, NVENC on NVIDIA, or falls back to x264. The FFmpeg path uses `async_depth = 1`, 4-thread `swscale` NV12 conversion, and writes AVCC NALs for WebCodecs. The x264 path uses CRF quality with a VBV ceiling.
+- **H.264 (default, `--video h264`):** OpenH264 software encoding is the default (`--gpu cpu`), with the CPU converter producing I420 and the encoder sending AVCC NALs for WebCodecs (`format = 0`). It uses ~30–50 MiB at 1080p. Direct hardware encoding is opt-in: `--gpu vaapi` drives Intel/AMD VA-API through libva/libva-drm; `--gpu nvenc` dynamically loads the NVIDIA driver's NVENC interface; `--gpu auto` tries VA-API then NVENC and fails if neither is usable. Within each backend, 4-thread BGRA→NV12 conversion feeds the encoder. Nothing falls back between OpenH264 and hardware. x264 and FFmpeg have been removed; the x264 C stub is never called.
+- **VP9 (optional, `--video vp9`):** converts frames to I420 and encodes them on the CPU with libvpx, sending raw VP9 chunks for WebCodecs (`format = 3`). It needs no GPU and never falls back to H.264. libvpx's VP9 internals allocate ~120 MiB at 1080p init and ~175–195 MiB while encoding.
+- **VP8 (optional, `--video vp8`):** the same I420 path through libvpx's VP8 encoder, sending raw VP8 chunks (`format = 4`); uses ~60–80 MiB at 1080p.
 - **Tiles (experimental, `--video tiles`):** 256×256 tiles are compared against the previous frame; changed tiles are JPEG-encoded with libturbojpeg and sent as one binary packet (`format = 2`). The browser decodes each tile with `createImageBitmap` and draws it on the canvas.
 - Encoder pacing encodes every newly captured frame, capped at `--fps` from the frame start. The portal request uses at least 60 fps.
+- Zync does not implement a video codec in-tree. H.264 encoding is performed by OpenH264 (CPU) or direct VA-API/NVENC (hardware), VP9/VP8 encoding by libvpx, and tile encoding by libturbojpeg; those libraries' licenses apply to compiled distributions. See [Video encoding and library licenses](./limitations.md#video-encoding-and-library-licenses).
 
 ## Input path
 
@@ -67,7 +70,7 @@ Browser events enter a fixed 256-entry injector ring. Pending pointer motion is 
 
 ## Browser client
 
-- H.264 frames are decoded with WebCodecs and presented on `requestAnimationFrame`; only the newest pending frame is drawn. If the decode queue exceeds 8 frames, the client resets its decoder and requests a fresh IDR over the WebSocket (`{"type":"keyframe"}`). Tile updates keep at most 2 queued packets and request a full-tile refresh when they fall behind.
+- Video frames (H.264 by default, with VP9/VP8 selectable) are decoded with WebCodecs and presented on `requestAnimationFrame`; only the newest pending frame is drawn. If the decode queue exceeds 8 frames, the client resets its decoder and requests a fresh keyframe over the WebSocket (`{"type":"keyframe"}`). Tile updates keep at most 2 queued packets and request a full-tile refresh when they fall behind.
 - The canvas uses `alpha: false` and `desynchronized: true`.
 - The login and viewer pages share the dark glass design and Zync logo.
 - `/logout` destroys the session and clears the cookie.
@@ -83,25 +86,26 @@ Browser events enter a fixed 256-entry injector ring. Pending pointer motion is 
 | `src/net/` | HTTP, TLS, WebSocket, connection lifecycle. |
 | `src/auth/` | PAM check, sessions, cookies, login throttling. |
 | `src/desktop/` | D-Bus codec/client, portal session, restore token, PipeWire wrapper, tray item. |
-| `src/video/` | Frame slots, conversion, x264, FFmpeg GPU wrapper, tile wrapper, pacing. |
+| `src/video/` | Frame slots, conversion, OpenH264 wrapper, direct VA-API/NVENC hardware wrapper, VP9/VP8 libvpx wrappers, dormant x264 wrapper, tile wrapper, pacing. |
 | `src/input/` | Key map, fixed input ring, portal injection. |
-| `src/c/` | PipeWire capture, x264 wrapper, FFmpeg GPU wrapper, tile JPEG wrapper and stubs. |
+| `src/c/` | PipeWire capture, OpenH264 wrapper, direct VA-API (`zync_vaapi.c`) and dynamically loaded NVENC (`zync_nvenc.c` with vendored MIT `nvEncodeAPI.h`) wrappers, VP9/VP8 libvpx wrappers, dormant x264 stub, tile JPEG wrapper and stubs. |
 | `src/web/` | Login, viewer, styles, logo, browser client. |
-| `scripts/` | Dependency installer, local runner, Debian package builder, docs sync. |
-| `packaging/` | systemd user unit and Debian package metadata. |
+| `scripts/` | Dependency/source installer, release installer, local dev runner, removal helper, Debian package builder, SBOM generator, docs sync. |
+| `packaging/` | systemd user unit, Debian package metadata, and maintainer scripts. |
+| `.github/` | Pinned-SHA CI, release, SBOM, and Scorecard workflows; release checklist and repository metadata. |
 
 ## Architecture decisions
 
 | Decision | Why | Consequence / status |
 | -------- | --- | -------------------- |
 | Ship one executable with internal module seams (`net/`, `desktop/`, `auth/`, `video/`, `input/`, `web/`) and no public library API. | Zync is a desktop service; one binary installs and runs. | Modules stay internal; tests enter through `src/root.zig`. No ABI promise. |
-| Use one thread per browser connection plus dedicated capture, encoder, injector, and tray threads instead of an async runtime. | A few LAN viewers do not need an event loop; blocking OpenSSL, PipeWire, D-Bus, and FFmpeg work stays isolated. | Active connections are capped at 32. TLS handshakes time out after 10 seconds and idle connections close after 30 seconds. |
-| Stream through fixed buffers: triple-buffered `Slot` → encoder → four-entry `EncodedSlot` ring, with a 256-entry input ring. | Avoids per-frame heap allocation, keeps RSS predictable, and isolates slow browsers. | Backpressure is explicit: stale frames drop and senders wait for a fresh keyframe. Adaptive bitrate is not implemented. |
-| Prefer GPU H.264 (VA-API, then NVENC) and fall back to x264; compile FFmpeg and turbojpeg support optionally with stubs. | Runs on systems without GPU development libraries while using hardware when present. | Two encoder paths and manual C ownership boundaries; GPU, NVENC, and tile paths need targeted verification. |
+| Use one thread per browser connection plus dedicated capture, encoder, injector, and tray threads instead of an async runtime. | A few LAN viewers do not need an event loop; blocking OpenSSL, PipeWire, D-Bus, and VA-API/NVENC work stays isolated. | Active connections are capped at 32. TLS handshakes time out after 10 seconds and idle connections close after 30 seconds. |
+| Stream through fixed buffers: double-buffered `Slot` → encoder → four-entry `EncodedSlot` ring, with a 256-entry input ring. | Avoids per-frame heap allocation, keeps fixed memory low, and isolates slow browsers. | Backpressure is explicit: stale frames drop and senders wait for a fresh keyframe. Adaptive bitrate is not implemented. |
+| Default to H.264 via OpenH264 (`--video h264 --gpu cpu`); direct VA-API/NVENC hardware is opt-in with `--gpu auto`/`vaapi`/`nvenc`; VP9/VP8 remain optional libvpx modes; remove x264 and FFmpeg but keep the x264 stub compiled; compile optional support with stubs. | The default path is permissive, fast enough for 60 fps 1080p, and uses ~30–50 MiB. No GPL runtime libraries are linked and no silent fallback occurs between encoders. | Multiple encoder paths and manual C ownership boundaries; NVENC and tile paths need targeted verification on their hardware. |
 | Terminate HTTPS with OpenSSL memory BIOs and a per-connection mutex. | Zig 0.17.0 has no TLS server, and OpenSSL is already on the Linux desktop. | Reader and sender share one SSL object; concurrency and close behavior are subtle and must stay isolated and stress-tested. |
 | Share one combined RemoteDesktop + ScreenCast portal session and publish late-bound capture state through atomic registries. | Input and screen belong to one permission grant, and browsers may connect before the portal dialog is approved. | Capture, tray, and injector threads are joinable; portal waits cancel on shutdown; `startDesktop` failure paths unwind ownership in reverse order. |
 | Authenticate with PAM (`cockpit` service), random in-memory session cookies, and per-address failure delays. | Reuses the Linux account password without storing a second credential. | Sessions do not survive restart, one user/session owns the server, and distro PAM service naming remains a portability gap. |
-| Send H.264 over an HTTPS WebSocket and decode with WebCodecs; keep raw test frames and experimental JPEG tiles as alternatives. | Simple browser client, no plugin, and good LAN latency. | LAN-only; no WebRTC, NAT traversal, or cloud relay. Tile mode is experimental and needs `libturbojpeg`. |
+| Send H.264 by default (OpenH264; direct hardware opt-in) over an HTTPS WebSocket and decode with WebCodecs; keep VP9/VP8, raw test frames, and experimental JPEG tiles as alternatives. | Simple browser client, no plugin, and a permissive default codec path. | LAN-only; no WebRTC, NAT traversal, or cloud relay. Tile mode is experimental and needs `libturbojpeg`. |
 | Scope the current architecture to personal, single-user LAN use. | Avoids the cost of packaging matrices, cloud transport, and native platform backends. | Cross-distro packaging, macOS server, WebRTC, release signing, and optional media features are deferred unless scope changes. |
 
 ## Next steps
