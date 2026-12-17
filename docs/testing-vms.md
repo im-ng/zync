@@ -1,3 +1,8 @@
+---
+title: Testing on VMs
+description: "Test Zync across Debian, Ubuntu, Linux Mint, and Arch Linux GNOME Wayland VMs: QEMU setup, dependency differences, and verification checklist."
+---
+
 # Testing on VMs and Other Linux Distributions
 
 Zync runs inside a GNOME Wayland session. Test changes in a full GNOME desktop VM on every supported distribution before calling a release done.

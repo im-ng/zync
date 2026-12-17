@@ -4,7 +4,7 @@
 
 <h1 align="center">zync</h1>
 
-<p align="center"><strong>The remote desktop server in Zig way (0.6 MB)</strong></p>
+<p align="center"><strong>A lightweight remote desktop server in Zig (0.6 MB)</strong></p>
 
 <p align="center">
   <a href="https://github.com/im-ng/zync/actions/workflows/ci.yml"><img src="https://github.com/im-ng/zync/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -29,7 +29,7 @@ the browser is just a window into it.
 <br>
 <br>
 
-![screenshot](./docs/resources/screenshot-1.png)
+![Zync streaming a GNOME Wayland desktop to a browser tab](./docs/resources/screenshot-1.png)
 
 ## Features
 
@@ -271,15 +271,15 @@ See [Limitations](docs/limitations.md) for the full list and [Decisions](docs/de
 
 ## Documentation
 
-- [Guide](docs/guide.md) — setup and first login.
-- [API](docs/api.md) — commands, flags, endpoints, and frame formats.
-- [Architecture](docs/architecture.md) — threads, capture pipeline, and streaming path.
-- [Operations](docs/operations.md) — services, tray, troubleshooting, and security.
-- [Decisions](docs/decisions.md) — why the pieces work this way.
-- [Limitations](docs/limitations.md) — current gaps and scope.
-- [Testing on VMs](docs/testing-vms.md) — Debian, Ubuntu, Mint, and Arch checks.
-- [macOS](docs/macos.md) — browser client support and native server plan.
-- [Roadmap](docs/roadmap.md) — current priorities and next steps.
+- [Guide](docs/guide.md) - setup and first login.
+- [API](docs/api.md) - commands, flags, endpoints, and frame formats.
+- [Architecture](docs/architecture.md) - threads, capture pipeline, and streaming path.
+- [Operations](docs/operations.md) - services, tray, troubleshooting, and security.
+- [Decisions](docs/decisions.md) - why the pieces work this way.
+- [Limitations](docs/limitations.md) - current gaps and scope.
+- [Testing on VMs](docs/testing-vms.md) - Debian, Ubuntu, Mint, and Arch checks.
+- [macOS](docs/macos.md) - browser client support and native server plan.
+- [Roadmap](docs/roadmap.md) - current priorities and next steps.
 
 ## License
 

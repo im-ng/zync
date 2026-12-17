@@ -1,3 +1,8 @@
+---
+title: macOS
+description: "Use Zync from Safari, Chrome, or Firefox on macOS as a browser client, and understand why the server backend requires GNOME Wayland on Linux."
+---
+
 # macOS
 
 The browser is a thin client. It receives H.264 over a WebSocket and sends keyboard and mouse events as JSON. That works from Safari, Chrome, or Firefox on macOS against a Linux server.

@@ -9,10 +9,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Fail before copying anything if the site tree or a source file is missing.
 for f in docs/README.md; do
-  if [ ! -f "$ROOT/$f" ]; then
-    echo "sync-docs: missing $ROOT/$f" >&2
-    exit 1
-  fi
+	if [ ! -f "$ROOT/$f" ]; then
+		echo "sync-docs: missing $ROOT/$f" >&2
+		exit 1
+	fi
 done
 
 # cp "$ROOT/roadmap.md" "$ROOT/docs/roadmap.md"
@@ -20,7 +20,15 @@ done
 
 # docs/README.md is excluded from the VitePress build; start.md is its
 # published copy, so links to the hub in the timelines must point there.
-cp "$ROOT/docs/README.md" "$ROOT/docs/start.md"
+# Add the page frontmatter here so docs/README.md stays clean on GitHub.
+cat >"$ROOT/docs/start.md" <<'EOF'
+---
+title: Zync
+description: "Zync: mental model, setup guide, CLI and API reference, architecture, design decisions, limitations, operations, and roadmap."
+---
+
+EOF
+cat "$ROOT/docs/README.md" >>"$ROOT/docs/start.md"
 
 # for f in roadmap.md changelog.md; do
 #   # Rewrite in a temp file, then move: a failed sed leaves the copy intact

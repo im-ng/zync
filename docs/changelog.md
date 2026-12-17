@@ -1,3 +1,8 @@
+---
+title: Changelog
+description: "Zync changelog: release notes, browser and WebSocket fixes, HTTPS support, H.264 streaming, input handling, and packaging updates."
+---
+
 # Zync — Changelog
 
 > User-facing documentation lives in [`docs/`](./start.md) (published as Zync Docs). When this file and `docs/` disagree, trust `docs/`.

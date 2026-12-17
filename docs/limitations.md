@@ -1,3 +1,8 @@
+---
+title: Limitations
+description: "Zync limitations: GNOME Wayland only, no X11 or lock-screen capture, trusted-LAN scope, and missing audio, clipboard, multi-monitor, and WebRTC support."
+---
+
 # Limitations
 
 Zync works on a logged-in GNOME Wayland desktop and targets a trusted LAN. This page lists what the current implementation does not support, the known bugs, and the packaging gaps so you can plan around them.

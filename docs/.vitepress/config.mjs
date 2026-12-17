@@ -8,18 +8,150 @@ const repoBase = process.env.GITHUB_REPOSITORY
   : null;
 const base = process.env.DOCS_BASE || repoBase || "/";
 
+// Canonical public origin. Override with DOCS_URL when using a custom domain.
+const siteUrl = (process.env.DOCS_URL || "https://im-ng.github.io/zync/").replace(
+  /\/?$/,
+  "/",
+);
+const siteName = "Zync";
+const siteDescription =
+  "Zync is a lightweight local remote desktop server for GNOME Wayland: one small Zig binary streams H.264 over HTTPS to any browser on your LAN.";
+const ogImage = `${siteUrl}og-image.png`;
+const ogImageAlt = "Zync: a minimal remote desktop server in Zig";
+const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION;
+const repoUrl = "https://github.com/im-ng/zync";
+
+function canonicalUrl(page) {
+  if (page === "index.md") return siteUrl;
+  let path = page.replace(/\.md$/, "");
+  if (path.endsWith("/index")) path = path.slice(0, -"index".length);
+  return `${siteUrl}${path}.html`;
+}
+
 export default withMermaid(
   defineConfig({
     title: "Zync.",
-    description: "A local remote desktop server on the web.",
+    titleTemplate: ":title | Zync",
+    description: siteDescription,
     base,
+    lang: "en-US",
+    // Keep the generated site copy (start.md) as the only published hub page,
+    // and do not render Markdown files under public/ as extra HTML pages.
+    srcExclude: ["README.md", "public/**"],
+    lastUpdated: true,
+    sitemap: {
+      hostname: siteUrl,
+    },
     // roadmap.md is gitignored and may not exist in every checkout; links to
     // repository files like it are intentional outside the built site.
     ignoreDeadLinks: true,
     head: [
-      ["link", { rel: "icon", href: `${base}favicon.svg` }],
+      ["link", { rel: "icon", href: `${base}favicon.svg`, type: "image/svg+xml" }],
       ["link", { rel: "stylesheet", href: `${base}fonts/fonts.css` }],
+      [
+        "meta",
+        {
+          name: "robots",
+          content:
+            "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+        },
+      ],
+      ["meta", { name: "author", content: "im-ng" }],
+      ["meta", { property: "og:site_name", content: siteName }],
+      ["meta", { property: "og:locale", content: "en_US" }],
+      ["meta", { property: "og:image", content: ogImage }],
+      ["meta", { property: "og:image:type", content: "image/png" }],
+      ["meta", { property: "og:image:width", content: "1200" }],
+      ["meta", { property: "og:image:height", content: "630" }],
+      ["meta", { property: "og:image:alt", content: ogImageAlt }],
+      ["meta", { name: "twitter:card", content: "summary_large_image" }],
+      ["meta", { name: "twitter:image", content: ogImage }],
+      ["meta", { name: "twitter:image:alt", content: ogImageAlt }],
+      ...(googleSiteVerification
+        ? [
+            [
+              "meta",
+              {
+                name: "google-site-verification",
+                content: googleSiteVerification,
+              },
+            ],
+          ]
+        : []),
     ],
+    transformHead({ page, title, description }) {
+      const canonical = canonicalUrl(page);
+      const pageDescription = description || siteDescription;
+      const ogType = page === "index.md" ? "website" : "article";
+      const jsonLd = {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": `${siteUrl}#website`,
+            url: siteUrl,
+            name: siteName,
+            description: siteDescription,
+            inLanguage: "en-US",
+            publisher: { "@id": `${siteUrl}#organization` },
+          },
+          {
+            "@type": "Organization",
+            "@id": `${siteUrl}#organization`,
+            name: "im-ng",
+            url: "https://github.com/im-ng",
+            sameAs: [repoUrl],
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": `${siteUrl}#software`,
+            name: siteName,
+            alternateName: "zync",
+            description: siteDescription,
+            applicationCategory: "UtilitiesApplication",
+            operatingSystem: "Linux (GNOME Wayland)",
+            softwareVersion: "0.1.0",
+            url: siteUrl,
+            codeRepository: repoUrl,
+            license: "https://www.apache.org/licenses/LICENSE-2.0",
+            offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+            featureList: [
+              "GNOME Wayland screen capture through portals and PipeWire",
+              "H.264 video over an HTTPS WebSocket",
+              "GPU encoding with VA-API or NVENC, x264 fallback",
+              "Browser client using WebCodecs with no client install",
+              "PAM login and mkcert HTTPS",
+            ],
+          },
+          {
+            "@type": "WebPage",
+            "@id": `${canonical}#webpage`,
+            url: canonical,
+            name: title,
+            description: pageDescription,
+            isPartOf: { "@id": `${siteUrl}#website` },
+            about: { "@id": `${siteUrl}#software` },
+            inLanguage: "en-US",
+          },
+        ],
+      };
+
+      return [
+        ["link", { rel: "canonical", href: canonical }],
+        ["meta", { property: "og:type", content: ogType }],
+        ["meta", { property: "og:title", content: title }],
+        ["meta", { property: "og:description", content: pageDescription }],
+        ["meta", { property: "og:url", content: canonical }],
+        ["meta", { name: "twitter:title", content: title }],
+        ["meta", { name: "twitter:description", content: pageDescription }],
+        ["meta", { name: "twitter:url", content: canonical }],
+        [
+          "script",
+          { type: "application/ld+json" },
+          JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+        ],
+      ];
+    },
     markdown: {
       theme: { light: "catppuccin-latte", dark: "catppuccin-mocha" },
     },
@@ -47,13 +179,13 @@ export default withMermaid(
             { text: "Operations", link: "/operations" },
             { text: "Testing on VMs", link: "/testing-vms" },
             { text: "macOS", link: "/macos" },
+            { text: "Examples", link: "/examples" },
             { text: "Roadmap", link: "/roadmap" },
+            { text: "Changelog", link: "/changelog" },
           ],
         },
       ],
-      socialLinks: [
-        { icon: "github", link: `https://github.com/im-ng/zync` },
-      ],
+      socialLinks: [{ icon: "github", link: repoUrl }],
     },
   }),
 );
