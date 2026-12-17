@@ -5,7 +5,7 @@ description: "Use Zync from Safari, Chrome, or Firefox on macOS as a browser cli
 
 # macOS
 
-The browser is a thin client. It receives H.264 over a WebSocket and sends keyboard and mouse events as JSON. That works from Safari, Chrome, or Firefox on macOS against a Linux server.
+The browser is a thin client. It receives H.264 by default (with VP9/VP8 selectable) over a WebSocket and sends keyboard and mouse events as JSON. That works from Safari, Chrome, or Firefox on macOS against a Linux server.
 
 The Linux server depends on GNOME portals, PipeWire, PAM, systemd, and D-Bus. macOS does not provide those services. Supporting macOS as a server means adding a new capture, encode, input, auth, tray, and service backend behind the same web protocol.
 
@@ -29,7 +29,7 @@ Supported. No native macOS application is needed.
 
 Check these browser behaviors on macOS:
 
-- WebCodecs H.264 decoding in Chrome, Firefox, and Safari.
+- WebCodecs H.264 decoding (default) and optional VP9/VP8 decoding in Chrome, Firefox, and Safari.
 - Login, logout, and the live FPS badge.
 - Keyboard input, including `MetaLeft`/`MetaRight`, `ControlLeft`, `AltLeft`, and `ShiftLeft`.
 - `Ctrl+Alt+Shift` input release.
@@ -45,7 +45,7 @@ Not supported yet. This is a new backend, not a small port.
 | --- | --- |
 | GNOME ScreenCast portal and PipeWire capture | ScreenCaptureKit: `SCShareableContent`, `SCStream`, and `SCStreamOutput` |
 | PipeWire dmabuf frames | `CVPixelBuffer` or IOSurface frames |
-| VA-API, NVENC, or x264 | VideoToolbox `VTCompressionSession` H.264 with AVCC output |
+| Direct VA-API or NVENC | VideoToolbox `VTCompressionSession` H.264 with AVCC output |
 | RemoteDesktop portal input | `CGEventPost` for keyboard, mouse, and scroll |
 | PAM login | macOS local account authentication; evaluate PAM/OpenDirectory instead of copying a Linux PAM stack |
 | systemd user service | launchd LaunchAgent in `~/Library/LaunchAgents` |

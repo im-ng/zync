@@ -21,6 +21,9 @@ int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
     zync_pw_frame_fn on_frame, zync_pw_state_fn on_state,
     void *user, struct zync_pw **out, int diag_enabled);
 
+/* Pause or resume frame delivery without tearing down the portal stream. */
+void zync_pw_set_active(struct zync_pw *pw, int active);
+
 /* Stop capturing and release every PipeWire object. */
 void zync_pw_stop(struct zync_pw *pw);
 

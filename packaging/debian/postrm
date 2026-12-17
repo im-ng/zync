@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  remove|purge|disappear)
+    rm -f /etc/systemd/user/graphical-session.target.wants/zync.service
+    rm -f /etc/systemd/user/zync.service
+    rm -f /usr/lib/systemd/user/graphical-session.target.wants/zync.service
+
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    fi
+
+    for runtime in /run/user/[0-9]*; do
+      [ -d "$runtime" ] || continue
+      bus="$runtime/bus"
+      [ -S "$bus" ] || continue
+      uid="${runtime##*/}"
+      user="$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)"
+      [ -n "$user" ] || continue
+      if command -v runuser >/dev/null 2>&1; then
+        runuser -u "$user" -- env \
+          XDG_RUNTIME_DIR="$runtime" \
+          DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
+          systemctl --user daemon-reload >/dev/null 2>&1 || true
+      fi
+    done
+    ;;
+esac
+
+exit 0

@@ -5,12 +5,10 @@ on:
     branches: [main]
   pull_request:
 
-# Least privilege: verification only reads the repository, while the Pages job
-# alone needs the publish scopes. No job here commits, so contents stays read.
+# Least privilege: verification reads the repository; only the Pages deploy
+# job gets the publish scopes.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Pages deployments must not race: never cancel a publish already in progress.
 concurrency:
@@ -21,15 +19,13 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4 # v4: source checkout
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Install Zig 0.17.0
-        run: |
-          curl -fsSL -o /tmp/zig.tar.xz \
-            https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz
-          mkdir -p "$HOME/.local"
-          tar -xf /tmp/zig.tar.xz -C "$HOME/.local"
-          echo "$HOME/.local/zig-x86_64-linux-0.17.0" >> "$GITHUB_PATH"
+      - name: Set up Zig 0.17.0
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: "0.17.0"
 
       - name: Check version
         run: zig version
@@ -39,7 +35,12 @@ jobs:
       - name: Install desktop development libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libpam0g-dev libssl-dev libx264-dev libavcodec-dev libavutil-dev libswscale-dev libva-dev libturbojpeg0-dev
+          sudo apt-get install -y \
+            binutils \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libpam0g-dev libssl-dev \
+            libvpx-dev libopenh264-dev libva-dev \
+            libturbojpeg0-dev
 
       - name: Check formatting
         run: zig fmt --check build.zig build.zig.zon src
@@ -50,8 +51,15 @@ jobs:
       - name: Library tests (ReleaseSafe)
         run: zig build test -Doptimize=ReleaseSafe
 
+      - name: Build release binary and Debian package
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseFast -Dcpu=baseline
+          scripts/build-deb.sh --no-build --output dist
+          dpkg-deb -I dist/zync_*.deb
+
       - name: Install Bun
-        uses: oven-sh/setup-bun@v2 # v2: Bun toolchain
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Install docs dependencies
         run: bun install --frozen-lockfile
@@ -64,7 +72,7 @@ jobs:
 
       - name: Upload Pages artifact
         if: github.event_name == 'push'
-        uses: actions/upload-pages-artifact@v3 # v3: Pages artifact upload
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: docs/.vitepress/dist
 
@@ -72,10 +80,13 @@ jobs:
     if: github.event_name == 'push'
     needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4 # v4: Pages deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

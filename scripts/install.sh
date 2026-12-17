@@ -51,7 +51,7 @@ if ! command -v apt-get >/dev/null 2>&1; then
   cat >&2 <<'EOF'
 install: this script supports Debian/Ubuntu package names.
 Install these packages manually, then run the build:
-  libpipewire-0.3-dev libspa-0.2-dev libpam0g-dev libssl-dev libx264-dev
+  libpipewire-0.3-dev libspa-0.2-dev libpam0g-dev libssl-dev libvpx-dev libopenh264-dev
 EOF
   exit 1
 fi
@@ -69,8 +69,7 @@ echo "install: installing system libraries"
 "${SUDO[@]}" apt-get update
 "${SUDO[@]}" apt-get install -y \
   libpipewire-0.3-dev libspa-0.2-dev \
-  libpam0g-dev libssl-dev libx264-dev \
-  libavcodec-dev libavutil-dev libswscale-dev libva-dev \
+  libpam0g-dev libssl-dev libvpx-dev libopenh264-dev libva-dev \
   libturbojpeg0-dev \
   ca-certificates curl xz-utils
 

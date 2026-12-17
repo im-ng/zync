@@ -1,11 +1,12 @@
 const std = @import("std");
 
-/// The newest captured frame, held in a fixed three-buffer ring. The capture
+/// The newest captured frame, held in a fixed two-buffer ring. The capture
 /// thread writes into a free buffer while the encoder reads the newest one;
-/// no per-frame copy is needed on either side, and the buffers are allocated
-/// once for the stream size.
+/// if the encoder is still reading and the other buffer is the latest frame,
+/// the new frame is dropped instead of overwriting either buffer. The buffers
+/// are allocated once for the stream size.
 pub const Slot = struct {
-    pub const buffer_count = 3;
+    pub const buffer_count = 2;
 
     const Buffers = [buffer_count][]u8;
 
@@ -22,9 +23,69 @@ pub const Slot = struct {
     sequence: u64 = 0,
     latest_index: usize = 0,
     reading: ?usize = null,
+    viewers: std.atomic.Value(u32) = std.atomic.Value(u32).init(0),
+    active_hook: ?*const fn (*anyopaque, bool) void = null,
+    active_ctx: ?*anyopaque = null,
 
     pub fn init(allocator: std.mem.Allocator, io: std.Io) Slot {
         return .{ .allocator = allocator, .io = io };
+    }
+
+    pub fn viewerCount(self: *const Slot) u32 {
+        return self.viewers.load(.acquire);
+    }
+
+    pub fn addViewer(self: *Slot) void {
+        if (self.viewers.fetchAdd(1, .acq_rel) == 0) {
+            self.notifyActive(true);
+        }
+    }
+
+    pub fn removeViewer(self: *Slot) void {
+        const previous = self.viewers.fetchSub(1, .acq_rel);
+        if (previous == 1) {
+            self.notifyActive(false);
+        }
+    }
+
+    pub fn setActiveHook(
+        self: *Slot,
+        ctx: *anyopaque,
+        hook: *const fn (*anyopaque, bool) void,
+    ) void {
+        self.active_ctx = ctx;
+        self.active_hook = hook;
+        if (self.viewers.load(.acquire) > 0) {
+            self.notifyActive(true);
+        }
+    }
+
+    /// Release packed capture buffers while no viewer is connected; the next
+    /// publish allocates them again on demand.
+    pub fn clearBuffers(self: *Slot) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.reading != null) return;
+        for (&self.buffers) |*buffer| {
+            if (buffer.len > 0) {
+                self.allocator.free(buffer.*);
+                buffer.* = &.{};
+            }
+        }
+        self.latest_index = 0;
+        self.width = 0;
+        self.height = 0;
+        self.stride = 0;
+        self.format = 0;
+        self.sequence = 0;
+    }
+
+    fn notifyActive(self: *Slot, active: bool) void {
+        if (self.active_hook) |hook| {
+            if (self.active_ctx) |ctx| {
+                hook(ctx, active);
+            }
+        }
     }
 
     pub fn deinit(self: *Slot) void {
@@ -36,13 +97,13 @@ pub const Slot = struct {
         }
     }
 
-    fn freeBufferLocked(self: *Slot) usize {
+    fn freeBufferLocked(self: *Slot) ?usize {
         for (0..buffer_count) |index| {
             if (index == self.latest_index) continue;
             if (self.reading != null and index == self.reading.?) continue;
             return index;
         }
-        return if (self.latest_index == 0) 1 else 0;
+        return null;
     }
 
     pub fn publish(
@@ -54,6 +115,10 @@ pub const Slot = struct {
         format: u32,
         pts_ns: i64,
     ) !void {
+        if (self.active_hook != null and self.viewers.load(.acquire) == 0) {
+            // No browser is watching; leave the stream paused without copying.
+            return;
+        }
         const needed = @as(usize, stride) * height;
         self.mutex.lockUncancelable(self.io);
         if (self.buffers[0].len < needed) {
@@ -70,7 +135,12 @@ pub const Slot = struct {
                 };
             }
         }
-        const index = self.freeBufferLocked();
+        const index = self.freeBufferLocked() orelse {
+            // Both buffers are still needed (latest + encoder read); drop this
+            // capture rather than blocking PipeWire or overwriting a reader.
+            self.mutex.unlock(self.io);
+            return;
+        };
         self.mutex.unlock(self.io);
 
         @memcpy(self.buffers[index][0..needed], pixels[0..needed]);
@@ -155,7 +225,7 @@ pub const Slot = struct {
     }
 };
 
-/// Everything a browser sender needs once the H.264 encoder is live. It is
+/// Everything a browser sender needs once an encoder is live. It is
 /// published after the portal session starts, so connections accepted earlier
 /// can switch from the test picture to the real stream.
 pub const Live = struct {
@@ -166,8 +236,10 @@ pub const Live = struct {
     fps: u32,
     frame_capacity: usize,
     tiles: bool = false,
-    /// Set by a viewer that needs an IDR (start of stream); the encoder turns
-    /// the next frame into a keyframe so the P-frame chain is decodable.
+    vp9: bool = false,
+    vp8: bool = false,
+    /// Set by a viewer that needs a keyframe (start of stream); the encoder
+    /// turns the next frame into a keyframe so the frame chain is decodable.
     force_keyframe: *std.atomic.Value(bool),
 };
 
@@ -220,15 +292,19 @@ pub const EncodedSlot = struct {
     next_sequence: u64 = 1,
 
     pub fn init(allocator: std.mem.Allocator, io: std.Io, max_bitrate_kbps: u32) !EncodedSlot {
+        // Size one slot for roughly four frames at 60 fps at the configured
+        // bitrate, with a 1 MiB floor so an occasional large keyframe fits.
+        // The old one-second-per-slot sizing reserved 2 MiB minimum per slot.
         const one_second: usize = @as(usize, max_bitrate_kbps) * 128;
-        const minimum: usize = 2 * 1024 * 1024;
-        const maximum: usize = 8 * 1024 * 1024;
-        const frame_capacity: usize = if (one_second < minimum)
+        const minimum: usize = 1024 * 1024;
+        const maximum: usize = 4 * 1024 * 1024;
+        const four_frames_at_60: usize = one_second / 15;
+        const frame_capacity: usize = if (four_frames_at_60 < minimum)
             minimum
-        else if (one_second > maximum)
+        else if (four_frames_at_60 > maximum)
             maximum
         else
-            one_second;
+            four_frames_at_60;
         const total: usize = frame_capacity * capacity;
         const buffer = try allocator.alloc(u8, total);
         return .{
@@ -328,6 +404,29 @@ pub const EncodedSlot = struct {
         } };
     }
 };
+
+test "two-buffer slot drops a frame while the encoder holds both buffers" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var slot = Slot.init(allocator, std.testing.io);
+    defer slot.deinit();
+    const pixels = try allocator.alloc(u8, 16);
+    @memset(pixels, 7);
+    try slot.publish(pixels, 4, 4, 4, 0, 0);
+    var seen: u64 = 0;
+    const frame = slot.acquire(&seen) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u8, 7), frame.pixels[0]);
+    try slot.publish(pixels, 4, 4, 4, 0, 0);
+    try std.testing.expectEqual(@as(u64, 2), slot.sequence);
+    // Reading holds the alternate buffer and the latest holds the other, so
+    // this publish is dropped rather than overwriting either one.
+    try slot.publish(pixels, 4, 4, 4, 0, 0);
+    try std.testing.expectEqual(@as(u64, 2), slot.sequence);
+    slot.release();
+    try slot.publish(pixels, 4, 4, 4, 0, 0);
+    try std.testing.expectEqual(@as(u64, 3), slot.sequence);
+}
 
 test "encoded frames stay ordered and expose a gap after wraparound" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);

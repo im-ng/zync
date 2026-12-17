@@ -187,8 +187,12 @@ pub const help_text =
     \\  --key FILE            mkcert private key
     \\  --max-bitrate KBIT    Highest video bitrate (default 12000)
     \\  --fps N               Target frame rate (default 60)
-    \\  --gpu MODE            auto, vaapi, nvenc, or cpu (default auto)
-    \\  --video MODE          h264 or tiles (default h264)
+    \\  --gpu MODE            auto, vaapi, nvenc, or cpu (default cpu; used
+    \\                        with --video h264; cpu selects OpenH264
+    \\                        software; auto/vaapi/nvenc are hardware-only)
+    \\  --video MODE          h264, vp9, vp8, or tiles (default h264;
+    \\                        OpenH264 software encoding; vp8 is the
+    \\                        lower-memory libvpx path; no automatic fallback)
     \\  --insecure-http       Plain HTTP on a loopback address, for development
     \\  --debug               Print per-second streaming diagnostics
     \\
@@ -196,12 +200,14 @@ pub const help_text =
     \\
 ;
 
-test "default command is run on port 7731" {
+test "default command is run on port 7731 with OpenH264" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const parsed = try parse(arena.allocator(), &.{"zync"}, null);
     try std.testing.expectEqual(.run, parsed.command);
     try std.testing.expectEqual(7731, parsed.config.port);
+    try std.testing.expectEqual(.h264, parsed.config.video);
+    try std.testing.expectEqual(.cpu, parsed.config.gpu);
 }
 
 test "flags and subcommands parse" {
@@ -219,6 +225,15 @@ test "auth check parses as two words" {
     try std.testing.expectEqual(.auth_check, parsed.command);
 }
 
+test "vp9 and vp8 video modes parse" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const vp9 = try parse(arena.allocator(), &.{ "zync", "--video", "vp9" }, null);
+    try std.testing.expectEqual(.vp9, vp9.config.video);
+    const vp8 = try parse(arena.allocator(), &.{ "zync", "--video", "vp8" }, null);
+    try std.testing.expectEqual(.vp8, vp8.config.video);
+}
+
 test "bad input is rejected" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -231,5 +246,20 @@ test "bad input is rejected" {
         error.UnknownFlag,
         parse(allocator, &.{ "zync", "--nope", "1" }, null),
     );
-    try std.testing.expectError(error.MissingValue, parse(allocator, &.{ "zync", "--port" }, null));
+    try std.testing.expectError(
+        error.MissingValue,
+        parse(allocator, &.{ "zync", "--port" }, null),
+    );
+}
+
+test "h264 with OpenH264 cpu mode parses" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const parsed = try parse(
+        arena.allocator(),
+        &.{ "zync", "--video", "h264", "--gpu", "cpu" },
+        null,
+    );
+    try std.testing.expectEqual(.h264, parsed.config.video);
+    try std.testing.expectEqual(.cpu, parsed.config.gpu);
 }

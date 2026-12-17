@@ -5,9 +5,9 @@ description: "Zync: mental model, setup guide, CLI and API reference, architectu
 
 # Zync
 
-Zync is a binary, not a library. The Linux machine keeps running GNOME. Zync asks GNOME's portals for a screen stream, encodes it as H.264 (GPU VA-API/NVENC when available, x264 fallback), and sends it to the browser over an HTTPS WebSocket.
+Zync is a binary, not a library. The Linux machine keeps running GNOME. Zync asks GNOME's portals for a screen stream, encodes it as H.264 with OpenH264 by default, and sends it to the browser over an HTTPS WebSocket.
 
-The browser sends keyboard and mouse events back. The default mode is H.264 with GPU encoding; changed-tile JPEG mode is an experimental alternative.
+Hardware H.264 is opt-in with `--gpu auto`/`vaapi`/`nvenc` (direct VA-API or dynamically loaded NVENC); the default `--gpu cpu` uses OpenH264 software encoding. Zync never silently falls back between encoders; x264 and FFmpeg have been removed. The browser sends keyboard and mouse events back; changed-tile JPEG mode is an experimental alternative.
 
 The binary also registers a tray icon, sends a startup notification, and can run as a systemd user service started by the Debian package at graphical login.
 
@@ -15,7 +15,7 @@ The binary also registers a tray icon, sends a startup notification, and can run
 flowchart LR
     portal[GNOME portals] -->|dmabuf frames| pw[PipeWire]
     pw --> cap[Capture thread]
-    cap --> slot[Triple-buffered slot]
+    cap --> slot[Double-buffered slot]
     slot --> enc[Encoder]
     enc --> ring[Fixed encoded ring]
     ring --> server[zync on port 7731]
@@ -34,14 +34,18 @@ flowchart LR
 | Network           | HTTPS on port `7731` by default; OpenSSL; plain HTTP only on loopback for development.                                                                                               |
 | Login             | PAM (`cockpit` service), session cookies, failure delays, POST `/logout`.                                                                                                            |
 | Permissions       | Combined RemoteDesktop + ScreenCast portal session; restore token saved in `~/.config/zync/restore-token`.                                                                           |
-| Capture           | Linear Dmabuf first; Y-tiled CPU fallback; fixed triple-buffered slot; cached mappings.                                                                                              |
-| Video             | H.264 over WebSocket with WebCodecs; GPU VA-API/NVENC when present, x264 otherwise; default 60 fps.                                                                                  |
-| Tile mode         | Experimental `--video tiles` sends changed 256×256 JPEG tiles. It requires a build with `libturbojpeg` development files and is not the default; the current service uses GPU H.264. |
-| Memory            | Fixed frame pools and bounded queues; no per-frame heap allocation.                                                                                                                  |
+| Capture           | Linear Dmabuf first; Y-tiled CPU fallback; fixed double-buffered slot; mappings and buffers released when the last viewer disconnects.                                              |
+| Video             | H.264 via OpenH264 by default over WebSocket with WebCodecs; hardware H.264 via direct VA-API/NVENC with `--gpu auto`/`vaapi`/`nvenc`; optional `--video vp9` / `--video vp8` via libvpx; no automatic codec fallback; default 60 fps. |
+| Tile mode         | Experimental `--video tiles` sends changed 256×256 JPEG tiles. It requires a build with `libturbojpeg` development files and is not the default; the current service uses OpenH264 H.264 by default. |
+| Memory            | Fixed frame pools and bounded queues; no per-frame heap allocation while streaming; capture and frame buffers pause/release when no viewer is connected.                            |
 | Input             | RemoteDesktop portal; fixed injector ring; client and server pointer coalescing.                                                                                                     |
 | Service awareness | StatusNotifierItem tray icon with open/quit menu, startup notification, systemd user service, and Debian package.                                                                    |
+| Distribution      | GitHub Releases publish prebuilt amd64/arm64 Debian packages with SHA-256 checksums, SBOM, attestations, and an `install.sh` installer served at https://im-ng.github.io/zync/install.sh (source at `docs/public/install.sh`).                 |
 
 The full rationale and trade-offs live in [Decisions](./decisions.md).
+
+> [!WARNING]
+> Zync's own source is Apache-2.0 and the vendored NVIDIA `nvEncodeAPI.h` header is MIT. Compiled binaries dynamically link system codec/desktop libraries (OpenH264 BSD-2, libvpx/libturbojpeg BSD-3, libva/libdrm MIT, OpenSSL Apache-2.0, PipeWire, PAM, glibc); NVENC is loaded dynamically from the installed NVIDIA driver. x264 and FFmpeg are no longer linked. H.264 patent licensing is separate; see [Video encoding and library licenses](./limitations.md#video-encoding-and-library-licenses) and [Third-party notices](./licenses.md) for exact source vs binary/package details and full texts.
 
 ## Platform support
 
@@ -59,25 +63,25 @@ The full rationale and trade-offs live in [Decisions](./decisions.md).
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
 | **Portal**       | GNOME's permission service. It grants screen capture and input after user approval.                       |
 | **PipeWire**     | The media service that delivers screen frames after the portal grants them.                               |
-| **Capture slot** | A fixed triple buffer that lets capture and encoding exchange frames without copying.                     |
+| **Capture slot** | A fixed double buffer that lets capture and encoding exchange frames without copying.                     |
 | **Encoded ring** | Fixed slots that queue encoded frames for browser senders.                                                |
-| **WebCodecs**    | The browser API that decodes H.264 frames in the default path.                                            |
+| **WebCodecs**    | The browser API that decodes H.264 (default), VP9, or VP8 frames.                                          |
 | **Tile mode**    | Experimental changed-rectangle JPEG updates, enabled with `--video tiles` when built with `libturbojpeg`. |
 | **PAM**          | The Linux password system Zync uses to check the login password.                                          |
 | **mkcert**       | The tool that issues the HTTPS certificate Zync loads at startup.                                         |
 
 ## Stages
 
-| Stage | Result                                                                                                 | Status     |
-| ----- | ------------------------------------------------------------------------------------------------------ | ---------- |
-| 0     | CLI and build                                                                                          | ✅         |
-| 1     | `zync probe` and `zync auth check` on the Linux desktop                                                | ✅         |
-| 2     | Login page, sessions, WebSocket, test picture                                                          | ✅         |
-| 3     | HTTPS with mkcert                                                                                      | ✅         |
-| 4     | Live H.264 picture with fixed buffers and GPU path                                                     | ✅         |
-| 5     | Keyboard and mouse control with coalescing                                                             | ✅         |
-| 6     | `zync doctor`, `zync systemd-unit`, graceful shutdown, logout, tray icon, notification, Debian package | ✅         |
-| 7     | WebRTC transport                                                                                       | ⏳ Planned |
+| Stage | Result                                                                                                 | Status                                                         |
+| ----- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| 0     | CLI and build                                                                                          | ✅                                                             |
+| 1     | `zync probe` and `zync auth check` on the Linux desktop                                                | ✅                                                             |
+| 2     | Login page, sessions, WebSocket, test picture                                                          | ✅                                                             |
+| 3     | HTTPS with mkcert                                                                                      | ✅                                                             |
+| 4     | Live H.264 video with fixed buffers, OpenH264 default, and direct VA-API/NVENC hardware options         | ✅                                                             |
+| 5     | Keyboard and mouse control with coalescing                                                             | ✅                                                             |
+| 6     | `zync doctor`, `zync systemd-unit`, graceful shutdown, logout, tray icon, notification, Debian package | ✅  |
+| 7     | WebRTC transport                                                                                       | ⏳ Planned                                                     |
 
 See [`roadmap.md`](./roadmap.md) for the next prioritized steps.
 
@@ -88,7 +92,8 @@ See [`roadmap.md`](./roadmap.md) for the next prioritized steps.
 - [Guide](./guide.md) — setup from a fresh checkout.
 - [API](./api.md) — commands, flags, and environment variables.
 - [Operations](./operations.md) — verification and daily running.
-- [Testing on VMs](./testing-vms.md) — QEMU matrix for Debian, Ubuntu, Mint, and Arch.
+- [Testing on VMs](./testing-vms.md) — QEMU matrix for Ubuntu, Fedora, Omarchy Linux, Debian, Mint, and Arch.
 - [macOS](./macos.md) — browser client support and the native server plan.
 - [Architecture](./architecture.md) — the parts, threads, and data flow.
 - [Roadmap](./roadmap.md) — current status and next best steps.
+- [Third-party notices](./licenses.md) — components, licenses, and source/package distribution notices.

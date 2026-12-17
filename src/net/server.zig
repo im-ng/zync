@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const Config = @import("../config.zig").Config;
 const diag = @import("../diag.zig");
 const session = @import("../auth/session.zig");
@@ -86,6 +87,11 @@ fn onFrame(user: *anyopaque, frame: pw.Frame) void {
         frame.format,
         frame.pts_ns,
     ) catch return;
+}
+
+fn onViewerActive(user: *anyopaque, active: bool) void {
+    const capture: *pw.Capture = @ptrCast(@alignCast(user));
+    capture.setActive(active);
 }
 
 /// Coordinates the capture startup thread with server shutdown. The capture
@@ -303,6 +309,8 @@ fn startDesktop(
             .fps = config.fps,
             .frame_capacity = encoded.frame_capacity,
             .tiles = config.video == .tiles,
+            .vp9 = config.video == .vp9,
+            .vp8 = config.video == .vp8,
             .force_keyframe = &video_encoder.force_keyframe,
         },
     };
@@ -330,12 +338,19 @@ fn startDesktop(
         return err;
     };
     capture_started = true;
+    slot.setActiveHook(&desktop.capture, onViewerActive);
+    if (slot.viewerCount() == 0) {
+        desktop.capture.setActive(false);
+    }
     desktop.description = video_encoder.decoderDescription() catch |err| {
         std.debug.print("zync: encoder setup failed: {s}\n", .{@errorName(err)});
         return err;
     };
     errdefer allocator.free(desktop.description);
     desktop.live.description = desktop.description;
+    if (slot.viewerCount() == 0) {
+        video_encoder.release();
+    }
     desktop.thread = std.Thread.spawn(.{}, encoder.Loop.run, .{&desktop.loop}) catch |err| {
         std.debug.print("zync: encoder thread failed: {s}\n", .{@errorName(err)});
         return err;
@@ -372,10 +387,58 @@ fn captureTask(
         return;
     }
     // Browser connections may already exist and have been waiting for input
-    // and video; publish the injector and the H.264 stream config.
+    // and video; publish the injector and the video stream config.
     injectors.set(desktop.injector);
     lives.set(&desktop.live);
     std.debug.print("zync: live desktop capture ready\n", .{});
+}
+
+/// Bind a single exclusive listener with SO_REUSEADDR only. Zig's
+/// ListenOptions.reuse_address also sets SO_REUSEPORT on POSIX, which lets two
+/// zync processes share port 7731; then login and WebSocket connections can
+/// land on different processes and the session cookie is rejected.
+fn listenExclusive(io: std.Io, address: *const std.Io.net.IpAddress) !std.Io.net.Server {
+    if (builtin.os.tag == .windows) {
+        return address.listen(io, .{ .reuse_address = false });
+    }
+    var storage: std.Io.Threaded.PosixAddress = undefined;
+    const addr_len = std.Io.Threaded.addressToPosix(address, &storage);
+    const family = std.Io.Threaded.posixAddressFamily(address);
+    const fd_rc = std.posix.system.socket(
+        family,
+        std.posix.SOCK.STREAM | std.posix.SOCK.CLOEXEC,
+        std.posix.IPPROTO.TCP,
+    );
+    const fd: std.posix.fd_t = switch (std.posix.errno(fd_rc)) {
+        .SUCCESS => @intCast(fd_rc),
+        else => return error.Unexpected,
+    };
+    var socket = std.Io.net.Socket{ .handle = fd, .address = address.* };
+    errdefer socket.close(io);
+
+    const one: u32 = 1;
+    try std.posix.setsockopt(
+        fd,
+        std.posix.SOL.SOCKET,
+        std.posix.SO.REUSEADDR,
+        std.mem.asBytes(&one),
+    );
+    switch (std.posix.errno(std.posix.system.bind(fd, &storage.any, addr_len))) {
+        .SUCCESS => {},
+        .ADDRINUSE => return error.AddressInUse,
+        .ACCES => return error.AccessDenied,
+        .ADDRNOTAVAIL => return error.AddressUnavailable,
+        else => return error.Unexpected,
+    }
+    while (true) {
+        switch (std.posix.errno(std.posix.system.listen(fd, std.Io.net.default_kernel_backlog))) {
+            .SUCCESS => break,
+            .INTR => continue,
+            .ADDRINUSE => return error.AddressInUse,
+            else => return error.Unexpected,
+        }
+    }
+    return .{ .socket = socket, .options = {} };
 }
 
 const ConnectionTask = struct {
@@ -460,7 +523,15 @@ pub fn run(
 ) !void {
     diag.set(config.debug);
     var address = try std.Io.net.IpAddress.resolve(io, config.listen, config.port);
-    var listener = try address.listen(io, .{ .reuse_address = true });
+    var listener = listenExclusive(io, &address) catch |err| {
+        if (err == error.AddressInUse) {
+            std.debug.print(
+                "zync: port {d} is already in use; stop the other zync process/service or use --port\n",
+                .{config.port},
+            );
+        }
+        return err;
+    };
     defer listener.deinit(io);
 
     var tls_context: ?*tls.SSL_CTX = null;

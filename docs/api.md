@@ -28,8 +28,8 @@ Zync has a command-line surface, not a library API. This page lists the commands
 | `--key FILE`         | `ZYNC_KEY`         | `~/.config/zync/zync-key.pem` | mkcert private key.                                                           |
 | `--max-bitrate KBIT` | `ZYNC_MAX_BITRATE` | `12000`                       | Highest video bitrate.                                                        |
 | `--fps N`            | `ZYNC_FPS`         | `60`                          | Target frame rate.                                                            |
-| `--gpu MODE`         | `ZYNC_GPU`         | `auto`                        | Encoder backend: `auto`, `vaapi`, `nvenc`, or `cpu`.                          |
-| `--video MODE`       | `ZYNC_VIDEO`       | `h264`                        | Video mode: `h264` or experimental `tiles` (requires a `libturbojpeg` build). |
+| `--gpu MODE`         | `ZYNC_GPU`         | `cpu`                         | H.264 backend when `--video h264`: `cpu` (default; OpenH264 software encoding), `auto` (direct VA-API then dynamically loaded NVENC, hardware-only), `vaapi`/`nvenc` (direct hardware-only). Never falls back automatically. Ignored for `vp9`/`vp8`/`tiles`. |
+| `--video MODE`       | `ZYNC_VIDEO`       | `h264`                        | Video mode: default `h264` (OpenH264 by default; direct hardware VA-API/NVENC with `--gpu auto`/`vaapi`/`nvenc`), optional `vp9`/`vp8` (libvpx), or experimental `tiles` (requires `libturbojpeg`). |
 | `--insecure-http`    | none               | off                           | Plain HTTP on a loopback address, for development only.                       |
 | `--debug`            | `ZYNC_DEBUG`       | off                           | Print per-second `zync-diag` capture, encoder, and sender diagnostics.        |
 
@@ -55,6 +55,8 @@ Binary messages have a 24-byte big-endian header (`type`, `flags`, `format`, `wi
 - `format = 0`: length-prefixed H.264 NALs for WebCodecs.
 - `format = 1`: zlib-compressed RGBA debug frame.
 - `format = 2`: tile packet (`u32` tile count, then tile x/y/width/height, JPEG length, JPEG bytes).
+- `format = 3`: raw VP9 frame for WebCodecs (`video: "vp9"` in `hello`, codec string `vp09.00.51.08`).
+- `format = 4`: raw VP8 frame for WebCodecs (`video: "vp8"` in `hello`, codec string `vp8`).
 
 ## See also
 

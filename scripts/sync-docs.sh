@@ -8,7 +8,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Fail before copying anything if the site tree or a source file is missing.
-for f in docs/README.md; do
+for f in docs/README.md THIRD_PARTY_NOTICES.md; do
 	if [ ! -f "$ROOT/$f" ]; then
 		echo "sync-docs: missing $ROOT/$f" >&2
 		exit 1
@@ -29,6 +29,20 @@ description: "Zync: mental model, setup guide, CLI and API reference, architectu
 
 EOF
 cat "$ROOT/docs/README.md" >>"$ROOT/docs/start.md"
+
+# Generate the published third-party license page from the root notice file.
+cat >"$ROOT/docs/licenses.md" <<'EOF'
+---
+title: Third-Party Licenses
+description: "Third-party components, licenses, and distribution notices for Zync source and compiled Debian packages."
+---
+
+EOF
+cat "$ROOT/THIRD_PARTY_NOTICES.md" >>"$ROOT/docs/licenses.md"
+# The generated site does not serve the repository root LICENSE as a page.
+sed -i \
+	's|](LICENSE)|](https://github.com/im-ng/zync/blob/HEAD/LICENSE)|g' \
+	"$ROOT/docs/licenses.md"
 
 # for f in roadmap.md changelog.md; do
 #   # Rewrite in a temp file, then move: a failed sed leaves the copy intact

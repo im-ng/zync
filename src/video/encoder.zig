@@ -3,24 +3,9 @@ const Slot = @import("frame.zig").Slot;
 const EncodedSlot = @import("frame.zig").EncodedSlot;
 const Plane = @import("convert.zig").Plane;
 const convert = @import("convert.zig");
-const x264 = @import("x264.zig");
 const codec = @import("codec.zig");
 const diag = @import("../diag.zig");
 const timeout = @import("../net/timeout.zig");
-
-/// Build the decoder setup bytes advertised in `hello` without running the
-/// encode loop.
-pub fn setupDescription(
-    allocator: std.mem.Allocator,
-    width: u32,
-    height: u32,
-    fps: u32,
-    bitrate_kbps: u32,
-) ![]u8 {
-    var encoder = try x264.Encoder.init(allocator, width, height, fps, bitrate_kbps);
-    defer encoder.deinit();
-    return encoder.decoderDescription();
-}
 
 /// Encoder thread. It encodes the newest captured frame and publishes the
 /// result into the fixed EncodedSlot ring for browser senders.
@@ -38,20 +23,20 @@ pub const Loop = struct {
 
     pub fn run(self: *Loop) void {
         const encoder = self.encoder;
-        const direct_frame = encoder.isGpu() or encoder.isTile();
         const diag_enabled = diag.on();
 
         var plane = Plane{ .y = &.{}, .u = &.{}, .v = &.{}, .width = 0, .height = 0 };
-        if (!direct_frame) {
-            plane = Plane.init(self.allocator, self.width, self.height) catch return;
-        }
         defer {
-            if (!direct_frame) {
+            if (plane.y.len > 0) {
                 plane.deinit(self.allocator);
             }
         }
-        const out_buf = self.allocator.alloc(u8, self.encoded.frame_capacity) catch return;
-        defer self.allocator.free(out_buf);
+        var out_buf: []u8 = &.{};
+        defer {
+            if (out_buf.len > 0) {
+                self.allocator.free(out_buf);
+            }
+        }
 
         var seen: u64 = 0;
         const interval_ns: i96 = @max(
@@ -74,6 +59,44 @@ pub const Loop = struct {
         else
             0;
         while (!self.stop.load(.acquire)) {
+            // Only encode while at least one browser is connected. Idle
+            // service memory and CPU stay low; capture is paused by the Slot's
+            // viewer hook as well.
+            if (self.slot.viewerCount() == 0) {
+                if (plane.y.len > 0) {
+                    plane.deinit(self.allocator);
+                    plane = .{ .y = &.{}, .u = &.{}, .v = &.{}, .width = 0, .height = 0 };
+                }
+                if (out_buf.len > 0) {
+                    self.allocator.free(out_buf);
+                    out_buf = &.{};
+                }
+                self.slot.clearBuffers();
+                seen = 0;
+                self.encoder.release();
+                self.slot.waitForFrame(
+                    seen,
+                    timeout.durationTimeout(std.Io.Duration.fromMilliseconds(50)),
+                );
+                continue;
+            }
+            if (self.encoder.isSuspended()) {
+                self.encoder.restart() catch {
+                    std.Io.sleep(
+                        self.io,
+                        std.Io.Duration.fromMilliseconds(100),
+                        .awake,
+                    ) catch break;
+                    continue;
+                };
+            }
+            const direct_frame = self.encoder.isGpu() or self.encoder.isTile();
+            if (!direct_frame and plane.y.len == 0) {
+                plane = Plane.init(self.allocator, self.width, self.height) catch return;
+            }
+            if (out_buf.len == 0) {
+                out_buf = self.allocator.alloc(u8, self.encoded.frame_capacity) catch return;
+            }
             const now = std.Io.Timestamp.now(self.io, .awake);
             // Encode every captured frame, but do not exceed the target rate.
             // Waiting for an absolute deadline and resetting it when no frame

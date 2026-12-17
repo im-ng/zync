@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+
+# Ask every active user manager to stop Zync before the binary and unit are
+# removed. Failure to reach a session bus is normal during early boot or in
+# containers; removal must still succeed.
+if [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; then
+  for runtime in /run/user/[0-9]*; do
+    [ -d "$runtime" ] || continue
+    bus="$runtime/bus"
+    [ -S "$bus" ] || continue
+    uid="${runtime##*/}"
+    user="$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)"
+    [ -n "$user" ] || continue
+    if command -v runuser >/dev/null 2>&1; then
+      runuser -u "$user" -- env \
+        XDG_RUNTIME_DIR="$runtime" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
+        systemctl --user stop zync.service >/dev/null 2>&1 || true
+    fi
+  done
+fi
+
+exit 0

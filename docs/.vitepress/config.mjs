@@ -118,7 +118,7 @@ export default withMermaid(
             featureList: [
               "GNOME Wayland screen capture through portals and PipeWire",
               "H.264 video over an HTTPS WebSocket",
-              "GPU encoding with VA-API or NVENC, x264 fallback",
+              "OpenH264 CPU H.264 by default, plus direct VA-API or dynamically loaded NVENC",
               "Browser client using WebCodecs with no client install",
               "PAM login and mkcert HTTPS",
             ],
@@ -176,6 +176,7 @@ export default withMermaid(
             { text: "Architecture", link: "/architecture" },
             { text: "Decisions", link: "/decisions" },
             { text: "Limitations", link: "/limitations" },
+            { text: "Third-party licenses", link: "/licenses" },
             { text: "Operations", link: "/operations" },
             { text: "Testing on VMs", link: "/testing-vms" },
             { text: "macOS", link: "/macos" },

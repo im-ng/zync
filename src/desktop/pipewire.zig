@@ -25,6 +25,7 @@ extern fn zync_pw_start(
     diag_enabled: c_int,
 ) c_int;
 extern fn zync_pw_stop(handle: ?*anyopaque) void;
+extern fn zync_pw_set_active(handle: ?*anyopaque, active: c_int) void;
 
 pub const Frame = struct {
     pixels: []const u8,
@@ -82,6 +83,12 @@ pub const Capture = struct {
     pub fn stop(self: *Capture) void {
         zync_pw_stop(self.handle);
         self.handle = null;
+    }
+
+    pub fn setActive(self: *Capture, active: bool) void {
+        if (self.handle) |handle| {
+            zync_pw_set_active(handle, if (active) 1 else 0);
+        }
     }
 
     pub fn errorText(self: *const Capture) []const u8 {
