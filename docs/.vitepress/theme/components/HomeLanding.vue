@@ -215,25 +215,25 @@ const docs = [
     kicker: "setup",
     title: "Guide",
     body: "Certificate, build, first login and the limits to know.",
-    href: "/guide",
+    href: "/guide.html",
   },
   {
     kicker: "internals",
     title: "Architecture",
     body: "Threads, portals, GPU encoder, tray service and the encoded-frame ring.",
-    href: "/architecture",
+    href: "/architecture.html",
   },
   {
     kicker: "reference",
     title: "API",
     body: "Commands, flags, environment variables and endpoints.",
-    href: "/api",
+    href: "/api.html",
   },
   {
     kicker: "daily use",
     title: "Operations",
     body: "Run at login, verification checks and security rules.",
-    href: "/operations",
+    href: "/operations.html",
   },
 ];
 
@@ -260,10 +260,10 @@ onUnmounted(() => {
           <strong>Nothing to install on the client.</strong>
         </p>
         <div class="zy-ctas">
-          <a class="zy-btn primary" :href="withBase('/guide')">
+          <a class="zy-btn primary" :href="withBase('/guide.html')">
             Get started <span aria-hidden="true">→</span>
           </a>
-          <a class="zy-btn secondary" :href="withBase('/start')">How it works</a>
+          <a class="zy-btn secondary" :href="withBase('/start.html')">How it works</a>
           <a class="zy-btn ghost" href="https://github.com/im-ng/zync">GitHub</a>
         </div>
         <ul class="zy-facts" aria-label="At a glance">
@@ -458,7 +458,7 @@ browser  connected · H.264
           <p>One binary on the desktop. Nothing on the client. Apache 2.0 licensed.</p>
         </div>
         <div class="zy-closing-actions">
-          <a class="zy-btn primary" :href="withBase('/guide')">Read the guide</a>
+          <a class="zy-btn primary" :href="withBase('/guide.html')">Read the guide</a>
           <a class="zy-btn secondary" href="https://github.com/im-ng/zync">View on GitHub</a>
         </div>
       </div>

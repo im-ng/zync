@@ -1,3 +1,8 @@
+---
+title: Design Decisions
+description: "Design decisions behind Zync: why one small Zig binary, GNOME Wayland portals, PipeWire, H.264 over WebSocket, PAM login, and fixed buffers."
+---
+
 # Decisions
 
 This page records the main decisions behind Zync, why they were made, and their current status.

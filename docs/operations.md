@@ -1,3 +1,8 @@
+---
+title: Operations
+description: "Run Zync daily: systemd user service, tray icon, diagnostics with zync doctor, logs, troubleshooting, upgrades, and LAN security guidance."
+---
+
 # Operations
 
 Zync is built with Zig 0.17.0. Bun is only needed for the documentation site. Build on the Linux machine, because the server links GNOME's own system libraries.

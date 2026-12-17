@@ -1,3 +1,8 @@
+---
+title: Examples
+description: "Runnable Zync examples and commands: portal probe, authentication check, diagnostics, systemd unit generation, and local development runs."
+---
+
 # Examples
 
 There are no standalone examples yet. Zync is a server, so the runnable surfaces are the binary's subcommands.

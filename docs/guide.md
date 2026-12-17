@@ -1,3 +1,8 @@
+---
+title: Guide
+description: "Build and run Zync on a Linux GNOME Wayland desktop: install dependencies, create an mkcert HTTPS certificate, start the server, and sign in from a browser."
+---
+
 # Guide
 
 ## Prerequisites

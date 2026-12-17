@@ -1,3 +1,8 @@
+---
+title: Roadmap
+description: "Zync roadmap and current status: stage-by-stage progress from capture and H.264 streaming to packaging, WebRTC transport, and future work."
+---
+
 # Zync — Roadmap
 
 > [!NOTE]
