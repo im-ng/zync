@@ -14,7 +14,7 @@ This page records the main decisions behind Zync, why they were made, and their 
 | Name the project **Zync** and ship one binary built with Zig 0.17.0. | The binary owns the server, protocols, and browser assets. There is no library API. | Done |
 | Run inside the logged-in GNOME Wayland session. | Wayland blocks direct screen reads and input injection for normal programs. | Done |
 | Use `xdg-desktop-portal` with the ScreenCast and RemoteDesktop interfaces. | Portals are the supported Wayland route for screen capture and input. | Done |
-| Keep the lock screen and login screen out of scope. | A user-session program cannot see or unlock them. | Limit |
+| Keep the lock screen out of scope; support the GDM login screen experimentally. | A user-session program cannot unlock a locked session. The remote GDM greeter has no physical monitor, so the experimental pre-login mode uses GDM's remote-display API and Mutter's direct RemoteDesktop/ScreenCast D-Bus interfaces with a virtual output. | Limit for lock screen; experimental pre-login in `scripts/setup-prelogin.sh` |
 | Default to port **7731** and HTTPS with an mkcert certificate. | A predictable local port and a browser-trusted certificate avoid warnings. | Done |
 | Allow plain HTTP only on loopback with `--insecure-http`. | The login password must not travel over the LAN unencrypted. | Done |
 | Use PAM through the existing `cockpit` service for login. | Reuses the Linux account password without storing a second password. | Done |

@@ -5,6 +5,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
+ExecCondition=/usr/libexec/zync-service-check
 ExecStart=/usr/bin/zync
 Restart=on-failure
 RestartSec=2

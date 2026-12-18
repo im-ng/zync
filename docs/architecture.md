@@ -125,7 +125,7 @@ Prioritized for personal use. The full list is in the [Roadmap](./roadmap.md).
 - Connection admission is capped at 32 active connections. TLS handshakes have a 10-second deadline, and idle HTTP/WebSocket connections close after 30 seconds without inbound traffic.
 - Per-second streaming diagnostics are off by default. Enable them with `--debug` or `ZYNC_DEBUG=1`.
 - The portal is the supported Wayland capture route, but GNOME 48.7/Mutter has a known 60 fps limiter bug (fixed in GNOME 51.2). A backported patch is applied through a per-user `libmutter` override; it becomes active after the next login.
-- Lock-screen and login-screen access are out of scope for a user-session program.
+- Lock-screen and login-screen access are out of scope for the normal portal user-session path. The experimental GDM pre-login path uses a separate direct Mutter backend.
 - Adaptive bitrate, metadata cursor overlay, audio, multi-monitor, clipboard, EIS input, and WebRTC are not implemented.
 - The lock-screen limit and exact known-bug status are tracked in [Decisions](./decisions.md).
 

@@ -16,7 +16,7 @@ Zync works on a logged-in GNOME Wayland desktop and targets a trusted LAN. This 
 | ---- | ------------------ |
 | Desktop | Linux with GNOME on Wayland only. X11, KDE Plasma, Sway, and other compositors are not supported. |
 | Required services | Needs `xdg-desktop-portal`, `xdg-desktop-portal-gnome`, and a running PipeWire session. Missing portals stop capture or input. |
-| Lock and login screens | A user-session program cannot capture or unlock the lock screen or login screen. |
+| Lock and login screens | A user-session program cannot capture or unlock the lock screen. The GDM login screen is available experimentally with `scripts/setup-prelogin.sh` or a local build of the `.deb` (Debian 13 / GNOME 48 only). See [Experimental](./experimental.md#pre-login-access). |
 | Server operating system | Linux only. macOS works as a browser client; a native macOS server is not implemented. See [macOS](./macos.md). |
 | Multiple sessions | One `zync` process serves one logged-in user session. There is no user switching or session chooser in the browser. |
 | Multiple monitors | Multi-monitor viewing is not implemented. Zync streams the first source returned by the portal. |

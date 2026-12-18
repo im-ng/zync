@@ -24,6 +24,8 @@ pub const keymap = @import("input/keymap.zig");
 pub const inject = @import("input/inject.zig");
 pub const doctor = @import("doctor.zig");
 pub const live_raw = @import("video/live_raw.zig");
+pub const hub_control = @import("hub/control.zig");
+pub const credential = @import("auth/credential.zig");
 
 test {
     _ = cli;
@@ -49,4 +51,6 @@ test {
     _ = inject;
     _ = doctor;
     _ = live_raw;
+    _ = hub_control;
+    _ = credential;
 }

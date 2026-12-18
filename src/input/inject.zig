@@ -36,13 +36,22 @@ pub const Event = union(enum) {
 
 /// Input events are queued by browser threads and sent by one dedicated
 /// thread, so D-Bus calls never block the video sender.
+pub const Backend = enum {
+    portal,
+    mutter,
+};
+
 pub const Injector = struct {
     pub const queue_capacity = 256;
 
     allocator: std.mem.Allocator,
     io: std.Io,
     bus: *dbus.Connection,
+    backend: Backend = .portal,
     session_path: []const u8,
+    /// Mutter's absolute pointer method addresses the stream by its object
+    /// path rather than by PipeWire node id.
+    stream_path: []const u8 = "",
     stream: u32,
     width: u32,
     height: u32,
@@ -66,8 +75,31 @@ pub const Injector = struct {
             .allocator = allocator,
             .io = io,
             .bus = bus,
+            .backend = .portal,
             .session_path = session_path,
             .stream = stream,
+            .width = width,
+            .height = height,
+        };
+    }
+
+    pub fn initMutter(
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        bus: *dbus.Connection,
+        session_path: []const u8,
+        stream_path: []const u8,
+        width: u32,
+        height: u32,
+    ) Injector {
+        return .{
+            .allocator = allocator,
+            .io = io,
+            .bus = bus,
+            .backend = .mutter,
+            .session_path = session_path,
+            .stream_path = stream_path,
+            .stream = 0,
             .width = width,
             .height = height,
         };
@@ -122,10 +154,22 @@ pub const Injector = struct {
         signature: []const u8,
         body: []const Value,
     ) void {
+        const destination = switch (self.backend) {
+            .portal => "org.freedesktop.portal.Desktop",
+            .mutter => "org.gnome.Mutter.RemoteDesktop",
+        };
+        const path = switch (self.backend) {
+            .portal => "/org/freedesktop/portal/desktop",
+            .mutter => self.session_path,
+        };
+        const interface = switch (self.backend) {
+            .portal => "org.freedesktop.portal.RemoteDesktop",
+            .mutter => "org.gnome.Mutter.RemoteDesktop.Session",
+        };
         self.bus.notify(.{
-            .destination = desktop_bus,
-            .path = desktop_path,
-            .interface = remote_interface,
+            .destination = destination,
+            .path = path,
+            .interface = interface,
             .member = member,
             .body_signature = signature,
             .body = body,
@@ -170,42 +214,75 @@ pub const Injector = struct {
     fn dispatch(self: *Injector, event: Event, options: *const [1]Value) void {
         switch (event) {
             .key => |value| {
-                var body = [_]Value{
-                    .{ .object_path = self.session_path },
-                    options[0],
-                    .{ .int32 = value.code },
-                    .{ .uint32 = if (value.down) 1 else 0 },
-                };
-                self.notify("NotifyKeyboardKeycode", "oa{sv}iu", &body);
+                if (self.backend == .mutter) {
+                    var body = [_]Value{
+                        .{ .uint32 = @intCast(@max(value.code, 0)) },
+                        .{ .boolean = value.down },
+                    };
+                    self.notify("NotifyKeyboardKeycode", "ub", &body);
+                } else {
+                    var body = [_]Value{
+                        .{ .object_path = self.session_path },
+                        options[0],
+                        .{ .int32 = value.code },
+                        .{ .uint32 = if (value.down) 1 else 0 },
+                    };
+                    self.notify("NotifyKeyboardKeycode", "oa{sv}iu", &body);
+                }
             },
             .move => |value| {
-                var body = [_]Value{
-                    .{ .object_path = self.session_path },
-                    options[0],
-                    .{ .uint32 = self.stream },
-                    // The portal expects stream pixels, not 0..1.
-                    .{ .double = value.x * @as(f64, @floatFromInt(self.width)) },
-                    .{ .double = value.y * @as(f64, @floatFromInt(self.height)) },
-                };
-                self.notify("NotifyPointerMotionAbsolute", "oa{sv}udd", &body);
+                if (self.backend == .mutter) {
+                    var body = [_]Value{
+                        .{ .string = self.stream_path },
+                        .{ .double = value.x * @as(f64, @floatFromInt(self.width)) },
+                        .{ .double = value.y * @as(f64, @floatFromInt(self.height)) },
+                    };
+                    self.notify("NotifyPointerMotionAbsolute", "sdd", &body);
+                } else {
+                    var body = [_]Value{
+                        .{ .object_path = self.session_path },
+                        options[0],
+                        .{ .uint32 = self.stream },
+                        // The portal expects stream pixels, not 0..1.
+                        .{ .double = value.x * @as(f64, @floatFromInt(self.width)) },
+                        .{ .double = value.y * @as(f64, @floatFromInt(self.height)) },
+                    };
+                    self.notify("NotifyPointerMotionAbsolute", "oa{sv}udd", &body);
+                }
             },
             .button => |value| {
-                var body = [_]Value{
-                    .{ .object_path = self.session_path },
-                    options[0],
-                    .{ .int32 = value.button },
-                    .{ .uint32 = if (value.down) 1 else 0 },
-                };
-                self.notify("NotifyPointerButton", "oa{sv}iu", &body);
+                if (self.backend == .mutter) {
+                    var body = [_]Value{
+                        .{ .int32 = value.button },
+                        .{ .boolean = value.down },
+                    };
+                    self.notify("NotifyPointerButton", "ib", &body);
+                } else {
+                    var body = [_]Value{
+                        .{ .object_path = self.session_path },
+                        options[0],
+                        .{ .int32 = value.button },
+                        .{ .uint32 = if (value.down) 1 else 0 },
+                    };
+                    self.notify("NotifyPointerButton", "oa{sv}iu", &body);
+                }
             },
             .wheel => |value| {
-                var body = [_]Value{
-                    .{ .object_path = self.session_path },
-                    options[0],
-                    .{ .uint32 = value.axis },
-                    .{ .int32 = value.steps },
-                };
-                self.notify("NotifyPointerAxisDiscrete", "oa{sv}ui", &body);
+                if (self.backend == .mutter) {
+                    var body = [_]Value{
+                        .{ .uint32 = value.axis },
+                        .{ .int32 = value.steps },
+                    };
+                    self.notify("NotifyPointerAxisDiscrete", "ui", &body);
+                } else {
+                    var body = [_]Value{
+                        .{ .object_path = self.session_path },
+                        options[0],
+                        .{ .uint32 = value.axis },
+                        .{ .int32 = value.steps },
+                    };
+                    self.notify("NotifyPointerAxisDiscrete", "oa{sv}ui", &body);
+                }
             },
         }
     }

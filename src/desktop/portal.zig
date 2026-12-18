@@ -191,6 +191,10 @@ pub const Portal = struct {
     }
 
     fn startSessionWithToken(self: *Portal, restore_token: ?[]const u8) !void {
+        var request_arena = std.heap.ArenaAllocator.init(self.allocator);
+        defer request_arena.deinit();
+        const scratch = request_arena.allocator();
+
         // The GNOME portal requires a client-chosen session handle token.
         // Portal tokens must be plain alphanumeric strings, so use random
         // hex instead of the bus name (which contains a colon and a dot).
@@ -201,14 +205,14 @@ pub const Portal = struct {
         var prng = std.Random.DefaultPrng.init(std.mem.readInt(u64, &seed_bytes, .little));
         var random: [12]u8 = undefined;
         prng.random().bytes(&random);
-        const handle_token = try self.allocator.alloc(u8, random.len * 2);
+        const handle_token = try scratch.alloc(u8, random.len * 2);
         const alphabet = "abcdefghijklmnop";
         for (random, 0..) |byte, i| {
             handle_token[i * 2] = alphabet[byte >> 4];
             handle_token[i * 2 + 1] = alphabet[byte & 15];
         }
         const token_variant = try codec.makeVariant(
-            self.allocator,
+            scratch,
             "s",
             .{ .string = handle_token },
         );
@@ -220,7 +224,7 @@ pub const Portal = struct {
             .body_signature = "a{sv}",
             .body = &.{.{ .array = .{
                 .element_signature = "{sv}",
-                .items = &.{try dictEntry(self.allocator, "session_handle_token", token_variant)},
+                .items = &.{try dictEntry(scratch, "session_handle_token", token_variant)},
             } }},
         });
         if (created.body.len != 1 or created.body[0] != .object_path) {
@@ -242,19 +246,19 @@ pub const Portal = struct {
 
         {
             var options = std.ArrayList(codec.Value).empty;
-            defer options.deinit(self.allocator);
-            const types = try codec.makeVariant(self.allocator, "u", .{ .uint32 = 3 });
-            try options.append(self.allocator, try dictEntry(self.allocator, "types", types));
-            const persist = try codec.makeVariant(self.allocator, "u", .{ .uint32 = 2 });
+            defer options.deinit(scratch);
+            const types = try codec.makeVariant(scratch, "u", .{ .uint32 = 3 });
+            try options.append(scratch, try dictEntry(scratch, "types", types));
+            const persist = try codec.makeVariant(scratch, "u", .{ .uint32 = 2 });
             try options.append(
-                self.allocator,
-                try dictEntry(self.allocator, "persist_mode", persist),
+                scratch,
+                try dictEntry(scratch, "persist_mode", persist),
             );
             if (restore_token) |token| {
-                const saved = try codec.makeVariant(self.allocator, "s", .{ .string = token });
+                const saved = try codec.makeVariant(scratch, "s", .{ .string = token });
                 try options.append(
-                    self.allocator,
-                    try dictEntry(self.allocator, "restore_token", saved),
+                    scratch,
+                    try dictEntry(scratch, "restore_token", saved),
                 );
             }
 
@@ -274,16 +278,16 @@ pub const Portal = struct {
             // A RemoteDesktop session only carries screen-capture streams
             // when ScreenCast sources are selected on the same session too.
             var cast_options = std.ArrayList(codec.Value).empty;
-            defer cast_options.deinit(self.allocator);
-            const monitor = try codec.makeVariant(self.allocator, "u", .{ .uint32 = 1 });
+            defer cast_options.deinit(scratch);
+            const monitor = try codec.makeVariant(scratch, "u", .{ .uint32 = 1 });
             try cast_options.append(
-                self.allocator,
-                try dictEntry(self.allocator, "types", monitor),
+                scratch,
+                try dictEntry(scratch, "types", monitor),
             );
-            const cursor = try codec.makeVariant(self.allocator, "u", .{ .uint32 = 2 });
+            const cursor = try codec.makeVariant(scratch, "u", .{ .uint32 = 2 });
             try cast_options.append(
-                self.allocator,
-                try dictEntry(self.allocator, "cursor_mode", cursor),
+                scratch,
+                try dictEntry(scratch, "cursor_mode", cursor),
             );
             const cast_selected = try self.conn.call(.{
                 .destination = desktop_bus,

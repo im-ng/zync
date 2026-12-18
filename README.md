@@ -341,7 +341,7 @@ For daily troubleshooting:
   control of the unlocked desktop.
 - Keep the private key and the mkcert root CA private.
 - Use `--insecure-http` only on loopback during development.
-- Lock-screen and login-screen capture are impossible from a user session.
+- Lock-screen capture remains unavailable from a user session. The GDM login screen is experimental via `scripts/setup-prelogin.sh`; see [Experimental](docs/experimental.md#pre-login-access).
 - Adaptive bitrate, metadata cursor overlay, resume sharing, audio, clipboard,
   multi-monitor, EIS input, and WebRTC are not implemented yet.
 
@@ -351,6 +351,7 @@ See [Limitations](docs/limitations.md) for the full list and [Decisions](docs/de
 
 - [Guide](docs/guide.md) - setup and first login.
 - [API](docs/api.md) - commands, flags, endpoints, and frame formats.
+- [Experimental: Zync Hub, WireGuard, and Pre-login](docs/experimental.md) - DVUI control panel, WireGuard quick start, and GDM pre-login capture.
 - [Architecture](docs/architecture.md) - threads, capture pipeline, and streaming path.
 - [Operations](docs/operations.md) - services, tray, troubleshooting, and security.
 - [Decisions](docs/decisions.md) - why the pieces work this way.

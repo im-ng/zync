@@ -168,7 +168,7 @@ The first line is the default OpenH264 path; the GPU lines appear when hardware 
 | Tile mode | Experimental; requires `libturbojpeg` at build time; not default |
 | Metadata cursor overlay, adaptive bitrate | Not implemented |
 | Smooth 60 fps on GNOME 48.7 portal | Backported Mutter patch available; log out/in after installing the user-level override |
-| Lock screen or login screen access | Not possible from a user session |
+| Lock screen or login screen access | Lock screen is not available. GDM login screen is available experimentally via `scripts/setup-prelogin.sh`; see [Experimental](./experimental.md#pre-login-access). |
 
 See [Limitations](./limitations.md) for the full list of current gaps and [Decisions](./decisions.md) for reasons and alternatives.
 

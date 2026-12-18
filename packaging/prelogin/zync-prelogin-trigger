@@ -1,0 +1,39 @@
+#!/bin/sh
+REMOTE_ID=/org/zync/prelogin/remote
+while true; do
+  if [ ! -f /etc/zync/prelogin.conf ]; then
+    sleep 5
+    continue
+  fi
+  active_user=0
+  local_greeter=0
+  for sid in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+    info=$(loginctl show-session "$sid" -p Class -p Remote -p State 2>/dev/null)
+    class=$(printf '%s\n' "$info" | sed -n 's/^Class=//p')
+    remote=$(printf '%s\n' "$info" | sed -n 's/^Remote=//p')
+    state=$(printf '%s\n' "$info" | sed -n 's/^State=//p')
+    if [ "$class" = "user" ] && [ "$state" = "active" ]; then
+      active_user=1
+    fi
+    if [ "$class" = "greeter" ] && [ "$remote" != "yes" ]; then
+      local_greeter=1
+    fi
+  done
+  if [ "$active_user" -eq 0 ] && [ "$local_greeter" -eq 1 ]; then
+    objects=$(gdbus call --system \
+      --dest org.gnome.DisplayManager \
+      --object-path /org/gnome/DisplayManager/Displays \
+      --method org.freedesktop.DBus.ObjectManager.GetManagedObjects 2>/dev/null || true)
+    case "$objects" in
+      *"$REMOTE_ID"*) ;;
+      *)
+        gdbus call --system \
+          --dest org.gnome.DisplayManager \
+          --object-path /org/gnome/DisplayManager/RemoteDisplayFactory \
+          --method org.gnome.DisplayManager.RemoteDisplayFactory.CreateRemoteDisplay \
+          "$REMOTE_ID" >/dev/null 2>&1 || true
+        ;;
+    esac
+  fi
+  sleep 2
+done

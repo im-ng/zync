@@ -7,6 +7,8 @@ const conn = @import("conn.zig");
 const tls = @import("tls.zig");
 const dbus = @import("../desktop/dbus.zig");
 const portal_mod = @import("../desktop/portal.zig");
+const mutter_mod = @import("../desktop/mutter.zig");
+const handoff_mod = @import("../desktop/handoff.zig");
 const pw = @import("../desktop/pipewire.zig");
 const tray = @import("../desktop/tray.zig");
 const Slot = @import("../video/frame.zig").Slot;
@@ -39,16 +41,24 @@ fn installSignalHandlers() void {
 }
 const encoder = @import("../video/encoder.zig");
 
+pub const Backend = enum {
+    portal,
+    mutter,
+};
+
 const Desktop = struct {
     allocator: std.mem.Allocator,
+    backend: Backend,
     /// GNOME pauses the portal PipeWire stream when the D-Bus client that
     /// created the session disconnects, so the bus must stay open.
     bus: *dbus.Connection,
     session_path: []u8,
+    mutter_session: ?mutter_mod.Session = null,
     injector: *Injector,
     injector_thread: std.Thread,
     encoder: *Codec,
     capture: pw.Capture,
+    frame_filter: ExpectedFrameSink,
     loop: encoder.Loop,
     thread: std.Thread,
     description: []u8,
@@ -61,10 +71,16 @@ const Desktop = struct {
         self.thread.join();
         self.injector.deinit();
         self.injector_thread.join();
+        self.allocator.destroy(self.injector);
         // Tell the portal the session is finished before closing the bus.
         // Without this GNOME keeps the screen-sharing session alive after
         // zync exits.
-        portal_mod.closeSessionOn(self.bus, self.session_path);
+        if (self.backend == .portal) {
+            portal_mod.closeSessionOn(self.bus, self.session_path);
+        }
+        if (self.mutter_session) |*mutter_session| {
+            mutter_session.deinit();
+        }
         self.bus.deinit();
         self.encoder.deinit();
         self.allocator.destroy(self.encoder);
@@ -92,6 +108,24 @@ fn onFrame(user: *anyopaque, frame: pw.Frame) void {
 fn onViewerActive(user: *anyopaque, active: bool) void {
     const capture: *pw.Capture = @ptrCast(@alignCast(user));
     capture.setActive(active);
+}
+
+/// Mutter can deliver a frame at a different geometry while a virtual output
+/// is being created or renegotiated. The encoder geometry is fixed from the
+/// configured size, so discard any mismatched frame rather than encoding it
+/// at the wrong dimensions.
+const ExpectedFrameSink = struct {
+    slot: *Slot,
+    width: u32,
+    height: u32,
+};
+
+fn onMutterFrame(user: *anyopaque, frame: pw.Frame) void {
+    const sink: *ExpectedFrameSink = @ptrCast(@alignCast(user));
+    if (frame.width != sink.width or frame.height != sink.height) {
+        return;
+    }
+    onFrame(sink.slot, frame);
 }
 
 /// Coordinates the capture startup thread with server shutdown. The capture
@@ -174,30 +208,36 @@ const CaptureControl = struct {
     }
 };
 
-fn startDesktop(
+const InjectorSetup = struct {
+    width: u32,
+    height: u32,
+    node_id: u32,
+    fd: ?i32 = null,
+    session_path: []u8,
+    injector: *Injector,
+    injector_thread: std.Thread,
+    mutter_session: ?mutter_mod.Session = null,
+
+    fn deinit(self: *InjectorSetup, allocator: std.mem.Allocator) void {
+        self.injector.deinit();
+        self.injector_thread.join();
+        allocator.destroy(self.injector);
+        if (self.fd) |fd| {
+            _ = std.os.linux.close(fd);
+        }
+        if (self.mutter_session) |*mutter_session| {
+            mutter_session.deinit();
+        }
+        allocator.free(self.session_path);
+    }
+};
+
+fn preparePortalInjector(
     allocator: std.mem.Allocator,
     io: std.Io,
-    slot: *Slot,
-    encoded: *EncodedSlot,
-    control: *CaptureControl,
-    address: []const u8,
+    bus: *dbus.Connection,
     home: []const u8,
-    config: Config,
-) !*Desktop {
-    const bus = try allocator.create(dbus.Connection);
-    errdefer allocator.destroy(bus);
-    bus.* = dbus.Connection.connect(allocator, io, address) catch |err| {
-        if (err != error.Cancelled) {
-            std.debug.print("zync: desktop capture unavailable: {s}\n", .{@errorName(err)});
-        }
-        return err;
-    };
-    errdefer bus.deinit();
-    if (!control.registerStartup(bus)) {
-        return error.Cancelled;
-    }
-    errdefer control.clearStartup(bus);
-
+) !InjectorSetup {
     var portal = portal_mod.Portal.init(allocator, io, bus, home) catch |err| {
         if (err != error.Cancelled) {
             std.debug.print("zync: portal unavailable: {s}\n", .{@errorName(err)});
@@ -249,26 +289,126 @@ fn startDesktop(
         stream.width,
         stream.height,
     );
-    var injector_thread: ?std.Thread = null;
-    errdefer {
-        injector.deinit();
-        if (injector_thread) |thread| {
-            thread.join();
-        }
-        allocator.destroy(injector);
-    }
-    injector_thread = std.Thread.spawn(.{}, Injector.run, .{injector}) catch |err| {
+    const injector_thread = std.Thread.spawn(.{}, Injector.run, .{injector}) catch |err| {
         if (err != error.Cancelled) {
             std.debug.print("zync: input thread failed: {s}\n", .{@errorName(err)});
         }
+        injector.deinit();
+        allocator.destroy(injector);
         return err;
     };
+    fd_owned = false;
+    return .{
+        .width = stream.width,
+        .height = stream.height,
+        .node_id = stream.node_id,
+        .fd = fd,
+        .session_path = session_path,
+        .injector = injector,
+        .injector_thread = injector_thread,
+    };
+}
+
+fn prepareMutterInjector(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    bus: *dbus.Connection,
+    width: u32,
+    height: u32,
+) !InjectorSetup {
+    // Mutter's virtual screen cast defaults to 1280x720 unless the PipeWire
+    // consumer offers a fixed format size; the capture stream negotiates the
+    // configured size, which makes Mutter create the virtual output at it.
+    var mutter_session = mutter_mod.Session.init(allocator, io, bus, width, height) catch |err| {
+        std.debug.print("zync: Mutter greeter session failed: {s} ({s})\n", .{
+            @errorName(err),
+            bus.last_error,
+        });
+        return err;
+    };
+    errdefer mutter_session.deinit();
+    std.debug.print(
+        "zync: greeter session started: remote={s} stream={s} node={d} size={d}x{d}\n",
+        .{
+            mutter_session.rd_path,
+            mutter_session.stream_path,
+            mutter_session.node_id,
+            width,
+            height,
+        },
+    );
+
+    const session_path = try allocator.dupe(u8, mutter_session.rd_path);
+    errdefer allocator.free(session_path);
+    const injector = try allocator.create(Injector);
+    injector.* = Injector.initMutter(
+        allocator,
+        io,
+        bus,
+        session_path,
+        mutter_session.stream_path,
+        width,
+        height,
+    );
+    const injector_thread = std.Thread.spawn(.{}, Injector.run, .{injector}) catch |err| {
+        if (err != error.Cancelled) {
+            std.debug.print("zync: input thread failed: {s}\n", .{@errorName(err)});
+        }
+        injector.deinit();
+        allocator.destroy(injector);
+        return err;
+    };
+    return .{
+        .width = width,
+        .height = height,
+        .node_id = mutter_session.node_id,
+        .fd = null,
+        .session_path = session_path,
+        .injector = injector,
+        .injector_thread = injector_thread,
+        .mutter_session = mutter_session,
+    };
+}
+
+fn startDesktop(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    slot: *Slot,
+    encoded: *EncodedSlot,
+    control: *CaptureControl,
+    address: []const u8,
+    home: []const u8,
+    config: Config,
+    backend: Backend,
+) !*Desktop {
+    const bus = try allocator.create(dbus.Connection);
+    errdefer allocator.destroy(bus);
+    bus.* = dbus.Connection.connect(allocator, io, address) catch |err| {
+        if (err != error.Cancelled) {
+            std.debug.print("zync: desktop capture unavailable: {s}\n", .{@errorName(err)});
+        }
+        return err;
+    };
+    errdefer bus.deinit();
+    if (!control.registerStartup(bus)) {
+        return error.Cancelled;
+    }
+    errdefer control.clearStartup(bus);
+
+    var setup = switch (backend) {
+        .portal => try preparePortalInjector(allocator, io, bus, home),
+        .mutter => try prepareMutterInjector(allocator, io, bus, config.width, config.height),
+    };
+    errdefer setup.deinit(allocator);
+    const stream_width = setup.width;
+    const stream_height = setup.height;
+
     const video_encoder = try allocator.create(Codec);
     errdefer allocator.destroy(video_encoder);
     video_encoder.* = Codec.init(
         allocator,
-        stream.width,
-        stream.height,
+        stream_width,
+        stream_height,
         config.fps,
         config.max_bitrate,
         config.gpu,
@@ -282,20 +422,27 @@ fn startDesktop(
     errdefer allocator.destroy(desktop);
     desktop.* = .{
         .allocator = allocator,
+        .backend = backend,
         .bus = bus,
-        .session_path = session_path,
-        .injector = injector,
-        .injector_thread = injector_thread.?,
+        .session_path = setup.session_path,
+        .mutter_session = setup.mutter_session,
+        .injector = setup.injector,
+        .injector_thread = setup.injector_thread,
         .encoder = video_encoder,
         .capture = .{},
+        .frame_filter = .{
+            .slot = slot,
+            .width = stream_width,
+            .height = stream_height,
+        },
         .loop = .{
             .allocator = allocator,
             .io = io,
             .slot = slot,
             .encoded = encoded,
             .encoder = video_encoder,
-            .width = stream.width,
-            .height = stream.height,
+            .width = stream_width,
+            .height = stream_height,
             .fps = config.fps,
             .bitrate_kbps = config.max_bitrate,
         },
@@ -304,8 +451,8 @@ fn startDesktop(
         .live = .{
             .encoded = encoded,
             .description = &.{},
-            .width = stream.width,
-            .height = stream.height,
+            .width = stream_width,
+            .height = stream_height,
             .fps = config.fps,
             .frame_capacity = encoded.frame_capacity,
             .tiles = config.video == .tiles,
@@ -323,20 +470,36 @@ fn startDesktop(
     // Keep the portal request at the display rate even when the encoder target
     // is lower; Mutter's frame limiter does better at its maximum rate.
     const capture_fps = @max(config.fps, 60);
-    fd_owned = false;
-    pw.Capture.start(
-        fd,
-        null,
-        stream.node_id,
-        stream.width,
-        stream.height,
-        capture_fps,
-        .{ .user = slot, .on_frame = onFrame },
-        &desktop.capture,
-    ) catch |err| {
-        std.debug.print("zync: PipeWire start failed: {s}\n", .{@errorName(err)});
-        return err;
-    };
+    if (backend == .portal) {
+        const fd = setup.fd.?;
+        setup.fd = null;
+        pw.Capture.start(
+            fd,
+            null,
+            setup.node_id,
+            stream_width,
+            stream_height,
+            capture_fps,
+            .{ .user = slot, .on_frame = onFrame },
+            &desktop.capture,
+        ) catch |err| {
+            std.debug.print("zync: PipeWire start failed: {s}\n", .{@errorName(err)});
+            return err;
+        };
+    } else {
+        pw.Capture.startDirect(
+            null,
+            setup.node_id,
+            stream_width,
+            stream_height,
+            capture_fps,
+            .{ .user = &desktop.frame_filter, .on_frame = onMutterFrame },
+            &desktop.capture,
+        ) catch |err| {
+            std.debug.print("zync: PipeWire start failed: {s}\n", .{@errorName(err)});
+            return err;
+        };
+    }
     capture_started = true;
     slot.setActiveHook(&desktop.capture, onViewerActive);
     if (slot.viewerCount() == 0) {
@@ -369,6 +532,7 @@ fn captureTask(
     address: []const u8,
     home: []const u8,
     config: Config,
+    backend: Backend,
 ) void {
     const desktop = startDesktop(
         allocator,
@@ -379,6 +543,7 @@ fn captureTask(
         address,
         home,
         config,
+        backend,
     ) catch return;
     if (!control.publish(desktop)) {
         // Shutdown began while startup was finishing; do not publish state
@@ -455,6 +620,7 @@ const ConnectionTask = struct {
     height: u32,
     fps: u32,
     description: []const u8,
+    gate_credential_path: ?[]const u8,
     transport: conn.Transport,
     thread: std.Thread = undefined,
     done: std.atomic.Value(bool) = .init(false),
@@ -474,6 +640,7 @@ const ConnectionTask = struct {
             self.height,
             self.fps,
             self.description,
+            self.gate_credential_path,
             self.transport,
         );
         self.done.store(true, .release);
@@ -520,6 +687,55 @@ pub fn run(
     user: []const u8,
     home: []const u8,
     dbus_address: ?[]const u8,
+) !void {
+    return runMode(allocator, io, config, user, home, dbus_address, .portal, null, false);
+}
+
+pub const DirectAuth = union(enum) {
+    pam,
+    credential_file: []const u8,
+};
+
+/// Direct Mutter server used for the pre-login greeter and headless remote
+/// user sessions. `watch_handoff` is enabled only for the greeter so it logs
+/// itself out after GDM moves the remote display to the user session.
+pub fn runDirect(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    config: Config,
+    user: []const u8,
+    home: []const u8,
+    dbus_address: ?[]const u8,
+    auth: DirectAuth,
+    watch_handoff: bool,
+) !void {
+    const credential_path: ?[]const u8 = switch (auth) {
+        .pam => null,
+        .credential_file => |path| path,
+    };
+    return runMode(
+        allocator,
+        io,
+        config,
+        user,
+        home,
+        dbus_address,
+        .mutter,
+        credential_path,
+        watch_handoff,
+    );
+}
+
+fn runMode(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    config: Config,
+    user: []const u8,
+    home: []const u8,
+    dbus_address: ?[]const u8,
+    backend: Backend,
+    gate_credential_path: ?[]const u8,
+    watch_handoff: bool,
 ) !void {
     diag.set(config.debug);
     var address = try std.Io.net.IpAddress.resolve(io, config.listen, config.port);
@@ -589,6 +805,28 @@ pub fn run(
     defer connections.deinit(allocator);
     defer stopConnections(allocator, io, &connections);
 
+    var handoff_stop = std.atomic.Value(bool).init(false);
+    var handoff_thread: ?std.Thread = null;
+    defer {
+        handoff_stop.store(true, .release);
+        if (handoff_thread) |thread| {
+            thread.join();
+        }
+    }
+    if (watch_handoff) {
+        if (dbus_address) |session_bus_address| {
+            handoff_thread = std.Thread.spawn(.{}, handoff_mod.watch, .{
+                std.heap.page_allocator,
+                io,
+                session_bus_address,
+                &handoff_stop,
+            }) catch |err| blk: {
+                std.debug.print("zync: handoff monitor thread failed: {s}\n", .{@errorName(err)});
+                break :blk null;
+            };
+        }
+    }
+
     // The portal dialog waits for a person, so capture setup runs in its own
     // thread. The listener is already up and serves the test picture until
     // the session has been granted.
@@ -604,6 +842,7 @@ pub fn run(
             bus_address,
             home,
             config,
+            backend,
         }) catch |err| {
             std.debug.print("zync: capture thread failed: {s}\n", .{@errorName(err)});
             return;
@@ -619,30 +858,32 @@ pub fn run(
         .{ config.listen, config.port, mode },
     ));
 
-    if (dbus_address) |bus_address| {
-        if (publicUrl(allocator, io, config)) |url| {
-            tray_url = url;
-            if (findIconPath(allocator, io, home)) |icon| {
-                tray_icon = icon;
-            }
-            tray_task = tray.start(.{
-                .allocator = allocator,
-                .io = io,
-                .dbus_address = bus_address,
-                .url = url,
-                .icon_path = tray_icon orelse "",
-                .stop = &shutdown_requested,
-            });
-            if (tray_task == null) {
-                allocator.free(url);
-                tray_url = null;
-                if (tray_icon) |icon| {
-                    allocator.free(icon);
-                    tray_icon = null;
+    if (backend == .portal) {
+        if (dbus_address) |bus_address| {
+            if (publicUrl(allocator, io, config)) |url| {
+                tray_url = url;
+                if (findIconPath(allocator, io, home)) |icon| {
+                    tray_icon = icon;
                 }
+                tray_task = tray.start(.{
+                    .allocator = allocator,
+                    .io = io,
+                    .dbus_address = bus_address,
+                    .url = url,
+                    .icon_path = tray_icon orelse "",
+                    .stop = &shutdown_requested,
+                });
+                if (tray_task == null) {
+                    allocator.free(url);
+                    tray_url = null;
+                    if (tray_icon) |icon| {
+                        allocator.free(icon);
+                        tray_icon = null;
+                    }
+                }
+            } else |err| {
+                std.debug.print("zync: could not build tray URL: {s}\n", .{@errorName(err)});
             }
-        } else |err| {
-            std.debug.print("zync: could not build tray URL: {s}\n", .{@errorName(err)});
         }
     }
 
@@ -725,6 +966,7 @@ pub fn run(
             .height = height,
             .fps = fps,
             .description = description,
+            .gate_credential_path = gate_credential_path,
             .transport = transport,
         };
         task.thread = std.Thread.spawn(.{}, ConnectionTask.run, .{task}) catch |err| {
@@ -845,7 +1087,8 @@ fn findIconPath(
             path,
             allocator,
         ) catch continue;
-        return resolved[0..resolved.len];
+        defer allocator.free(resolved);
+        return allocator.dupe(u8, resolved) catch null;
     }
     return null;
 }

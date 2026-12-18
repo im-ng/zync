@@ -279,7 +279,7 @@ fn dispatchSni(
         if (std.mem.eql(u8, member, "Activate") or
             std.mem.eql(u8, member, "XAyatanaSecondaryActivate"))
         {
-            openUrl(options);
+            openHub(options);
         }
         try conn.sendReply(message, "", &.{});
         return;
@@ -403,6 +403,8 @@ fn dispatchMenu(
                         openUrl(options);
                     } else if (id == 3) {
                         options.stop.store(true, .release);
+                    } else if (id == 4) {
+                        openHub(options);
                     }
                 }
             }
@@ -551,6 +553,7 @@ fn propsForId(
         1 => try itemProps(allocator, "Open in browser", false),
         2 => try itemProps(allocator, options.url, false),
         3 => try itemProps(allocator, "Quit Zync", true),
+        4 => try itemProps(allocator, "Control panel", true),
         else => null,
     };
 }
@@ -592,10 +595,17 @@ fn rootLayout(allocator: std.mem.Allocator, options: Options) !codec.Value {
         try itemProps(allocator, "Quit Zync", true),
         empty_children,
     );
-    const children = try allocator.alloc(codec.Value, 3);
-    children[0] = try variantLayout(allocator, child1);
-    children[1] = try variantLayout(allocator, child2);
-    children[2] = try variantLayout(allocator, child3);
+    const child4 = try layoutNode(
+        allocator,
+        4,
+        try itemProps(allocator, "Control panel", true),
+        empty_children,
+    );
+    const children = try allocator.alloc(codec.Value, 4);
+    children[0] = try variantLayout(allocator, child4);
+    children[1] = try variantLayout(allocator, child1);
+    children[2] = try variantLayout(allocator, child2);
+    children[3] = try variantLayout(allocator, child3);
     return layoutNode(allocator, 0, try rootProps(allocator), children);
 }
 
@@ -611,6 +621,42 @@ fn openUrl(options: Options) void {
     };
     _ = child.wait(options.io) catch |err| {
         std.debug.print("zync: browser launch failed: {s}\n", .{@errorName(err)});
+    };
+}
+
+fn openHub(options: Options) void {
+    const child = std.heap.page_allocator.create(std.process.Child) catch {
+        std.debug.print("zync: zync-hub launcher allocation failed; opening browser\n", .{});
+        openUrl(options);
+        return;
+    };
+    child.* = std.process.spawn(options.io, .{
+        .argv = &.{"zync-hub"},
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .ignore,
+    }) catch |err| {
+        std.heap.page_allocator.destroy(child);
+        std.debug.print(
+            "zync: could not launch zync-hub: {s}; opening browser instead\n",
+            .{@errorName(err)},
+        );
+        openUrl(options);
+        return;
+    };
+    const thread = std.Thread.spawn(.{}, waitForHub, .{ child, options.io }) catch |err| {
+        std.debug.print("zync: zync-hub waiter failed: {s}\n", .{@errorName(err)});
+        _ = child.wait(options.io) catch {};
+        std.heap.page_allocator.destroy(child);
+        return;
+    };
+    thread.detach();
+}
+
+fn waitForHub(child: *std.process.Child, io: std.Io) void {
+    defer std.heap.page_allocator.destroy(child);
+    _ = child.wait(io) catch |err| {
+        std.debug.print("zync: zync-hub wait failed: {s}\n", .{@errorName(err)});
     };
 }
 

@@ -65,4 +65,4 @@ Unless personal use changes, these stay out of scope for now:
 - WebRTC transport, adaptive bitrate, audio, multi-monitor, clipboard, EIS input, KMS/DRM capture, and lower-memory streaming profiles.
 - Release licensing, GPG package signing, and publishing workflows beyond the current amd64/arm64 `.deb` release assets with checksums, SBOM, and attestations.
 
-The lock screen and login screen remain unavailable to a user-session program.
+The lock screen remains unavailable to a user-session program. The GDM login screen is supported experimentally on Debian 13/GNOME 48 with `scripts/setup-prelogin.sh`.

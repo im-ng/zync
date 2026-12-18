@@ -91,6 +91,7 @@ See [`roadmap.md`](./roadmap.md) for the next prioritized steps.
 - [Limitations](./limitations.md) — what the current implementation does not support.
 - [Guide](./guide.md) — setup from a fresh checkout.
 - [API](./api.md) — commands, flags, and environment variables.
+- [Experimental: Zync Hub, WireGuard, and Pre-login](./experimental.md) — DVUI control panel, WireGuard quick start, and GDM pre-login capture.
 - [Operations](./operations.md) — verification and daily running.
 - [Testing on VMs](./testing-vms.md) — QEMU matrix for Ubuntu, Fedora, Omarchy Linux, Debian, Mint, and Arch.
 - [macOS](./macos.md) — browser client support and the native server plan.

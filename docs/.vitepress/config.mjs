@@ -161,6 +161,7 @@ export default withMermaid(
         { text: "Start here", link: "/start" },
         { text: "Guide", link: "/guide" },
         { text: "API", link: "/api" },
+        { text: "Experimental", link: "/experimental" },
         { text: "Architecture", link: "/architecture" },
         { text: "Operations", link: "/operations" },
         { text: "Roadmap", link: "/roadmap" },
@@ -170,6 +171,7 @@ export default withMermaid(
         { text: "Start here", link: "/start" },
         { text: "Guide", link: "/guide" },
         { text: "API", link: "/api" },
+        { text: "Experimental", link: "/experimental" },
         {
           text: "In depth",
           items: [

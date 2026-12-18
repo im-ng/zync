@@ -1,5 +1,6 @@
 const std = @import("std");
 const session = @import("../auth/session.zig");
+const credential = @import("../auth/credential.zig");
 const pam = @import("../auth/pam.zig");
 const ws = @import("ws.zig");
 const EncodedSlot = @import("../video/frame.zig").EncodedSlot;
@@ -26,6 +27,9 @@ pub const Context = struct {
     height: u32 = 0,
     fps: u32 = 30,
     description: []const u8 = "",
+    /// When set, pre-login mode verifies the login form against this
+    /// PBKDF2 credential file instead of PAM.
+    gate_credential_path: ?[]const u8 = null,
 };
 
 // no-store keeps browsers from running a stale client after a rebuild; the
@@ -134,11 +138,23 @@ fn login(context: *Context, request: *std.http.Server.Request) !void {
         return;
     }
 
-    const result = pam.check(context.allocator, context.user, password) catch {
-        try redirect(request, "/?error=error", &.{});
-        return;
-    };
-    @memset(@constCast(password), 0);
+    var result: pam.Result = undefined;
+    if (context.gate_credential_path) |credential_path| {
+        const ok = verifyGateCredential(context, credential_path, password) catch {
+            @memset(@constCast(password), 0);
+            try redirect(request, "/?error=error", &.{});
+            return;
+        };
+        @memset(@constCast(password), 0);
+        result = if (ok) .ok else .denied;
+    } else {
+        const pam_result = pam.check(context.allocator, context.user, password) catch {
+            try redirect(request, "/?error=error", &.{});
+            return;
+        };
+        @memset(@constCast(password), 0);
+        result = pam_result;
+    }
 
     switch (result) {
         .ok => {
@@ -157,6 +173,24 @@ fn login(context: *Context, request: *std.http.Server.Request) !void {
             try redirect(request, "/?error=denied", &.{});
         },
     }
+}
+
+fn verifyGateCredential(
+    context: *Context,
+    credential_path: []const u8,
+    password: []const u8,
+) !bool {
+    const contents = try std.Io.Dir.cwd().readFileAlloc(
+        context.io,
+        credential_path,
+        context.allocator,
+        .limited(512),
+    );
+    defer context.allocator.free(contents);
+    return credential.verify(contents, password) catch |err| switch (err) {
+        error.InvalidCredential => false,
+        else => return err,
+    };
 }
 
 fn logout(context: *Context, request: *std.http.Server.Request) !void {

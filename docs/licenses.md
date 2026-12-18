@@ -32,6 +32,12 @@ packages**.
   Zync-authored headers that include the system libvpx and libturbojpeg headers
   for build-time `translate-c` bindings. They contain no third-party code; the
   generated bindings compile against the system libraries and are not vendored.
+- **Experimental zync-hub (optional):** `src/hub/` is Zync's Apache-2.0 code.
+  Building the hub with `-Dhub=true` fetches DVUI (MIT), its wio Wayland
+  backend (MIT), and their transitive build dependencies with the Zig package
+  manager. They are not vendored here and are not included in Zync's Debian
+  package or release artifacts. See `docs/experimental.md` before
+  redistributing a hub binary.
 
 If you redistribute the source tree or a source archive, keep `LICENSE`,
 `THIRD_PARTY_NOTICES.md`, and the notice in `src/c/nvEncodeAPI.h`.

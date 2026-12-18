@@ -61,4 +61,4 @@ Unless personal use changes, these stay out of scope for now:
 - GPG package signing and publishing workflows beyond the current amd64/arm64 `.deb` release assets with checksums, SBOM, attestations, and third-party notices.
 - H.264 patent-licensing strategy for public binary distribution (copyright licensing and third-party notices are documented; patent licensing is separate).
 
-The lock screen and login screen remain unavailable to the portal-based user-session service. Supporting them would require a privileged system/greeter component (for example KMS/DRM capture, system-level input injection, and GDM/PAM integration) and is intentionally out of scope.
+The lock screen remains unavailable to the portal-based user-session service. The GDM login screen is available experimentally via `scripts/setup-prelogin.sh` (Debian 13/GNOME 48 source build).
