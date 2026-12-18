@@ -7,7 +7,8 @@ Zync welcomes issues, documentation fixes, and focused pull requests.
 - Read the [documentation](docs/README.md) first; `docs/guide.md` covers the
   setup path and `docs/operations.md` covers verification and troubleshooting.
 - Keep changes consistent with the existing Zig style and comments. Code lives
-  under `src/`; C wrappers live in `src/c/`.
+  under `src/`; the remaining low-level C/C++ bridges (PipeWire, the OpenH264
+  C++ shim, and direct VA-API/NVENC shims) live in `src/c/`.
 - Verify before opening a PR:
 
   ```bash
@@ -37,8 +38,8 @@ Zync welcomes issues, documentation fixes, and focused pull requests.
   documented defaults without updating the documentation.
 - Never silently fall back between encoders: H.264 via OpenH264 (`--gpu cpu`)
   is the default, hardware VA-API/NVENC requires `--gpu auto`/`vaapi`/`nvenc`,
-  and VP9/VP8 require `--video vp9`/`vp8`. The x264 C stub stays compiled but
-  is never hooked into the codec path, and FFmpeg must not be linked.
+  and VP9/VP8 require `--video vp9`/`vp8`. The dormant x264 wrapper is never
+  called, no x264 stub is compiled, and FFmpeg must not be linked.
 
 ## Testing on VMs
 

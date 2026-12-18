@@ -172,9 +172,9 @@ pub fn build(b: *std.Build) void {
         "gpu",
         "Enable hardware H.264 encoders (direct VA-API / dynamically loaded NVENC)",
     );
-    // The NVENC header is vendored and loaded dynamically at runtime, so the
-    // hardware build works on every Linux target; VA-API itself compiles to a
-    // stub when libva development files are absent.
+    // NVENC is loaded dynamically at runtime; VA-API is compiled only when
+    // its development headers and libraries are present. The Zig dispatcher
+    // reports unavailable backends without C stubs.
     const gpu_enabled = linux and (gpu_override orelse true);
     const tiles_enabled = linux and
         turbojpegAvailable(b, turbojpeg_include, lib_dir);
@@ -183,6 +183,36 @@ pub fn build(b: *std.Build) void {
         openh264Available(b, openh264_include, openh264_lib_dir);
     const vaapi_enabled = gpu_enabled and
         vaapiAvailable(b, vaapi_include, vaapi_lib_dir);
+
+    const build_options = b.addOptions();
+    build_options.addOption(bool, "gpu", gpu_enabled);
+    build_options.addOption(bool, "vaapi", vaapi_enabled);
+    build_options.addOption(bool, "tiles", tiles_enabled);
+    build_options.addOption(bool, "vpx", vpx_enabled);
+    build_options.addOption(bool, "openh264", openh264_enabled);
+    const options_module = build_options.createModule();
+
+    // Zig 0.17 removed @cImport. Translate the optional library headers into
+    // Zig modules at build time; when a library is absent the implementation
+    // uses its Zig stub and the dummy module is never referenced.
+    const vpx_bindings = addHeaderBinding(
+        b,
+        target,
+        optimize,
+        vpx_enabled,
+        "src/cimport/vpx.h",
+        vpx_include,
+        "src/cimport/vpx_disabled.zig",
+    );
+    const turbojpeg_bindings = addHeaderBinding(
+        b,
+        target,
+        optimize,
+        tiles_enabled,
+        "src/cimport/turbojpeg.h",
+        turbojpeg_include,
+        "src/cimport/turbojpeg_disabled.zig",
+    );
 
     // zync ships as one executable, not as an importable library.
     const exe = b.addExecutable(.{
@@ -208,123 +238,24 @@ pub fn build(b: *std.Build) void {
             vaapi_enabled,
             vaapi_lib_dir,
         );
-        exe.root_module.addCSourceFile(.{
-            .file = b.path("src/c/zync_pw.c"),
-            .flags = &.{
-                std.fmt.allocPrint(b.allocator, "-I{s}", .{pw_include}) catch @panic("OOM"),
-                std.fmt.allocPrint(b.allocator, "-I{s}", .{spa_include}) catch @panic("OOM"),
-                "-D_REENTRANT",
-            },
-        });
-        exe.root_module.addCSourceFile(.{
-            .file = b.path("src/c/zync_x264_stub.c"),
-            .flags = &.{"-D_REENTRANT"},
-        });
-        if (gpu_enabled) {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_hw.c"),
-                .flags = &.{"-D_REENTRANT"},
-            });
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_nvenc.c"),
-                .flags = &.{"-D_REENTRANT"},
-            });
-            if (vaapi_enabled) {
-                exe.root_module.addCSourceFile(.{
-                    .file = b.path("src/c/zync_vaapi.c"),
-                    .flags = &.{
-                        std.fmt.allocPrint(b.allocator, "-I{s}", .{vaapi_include}) catch @panic("OOM"),
-                        "-D_REENTRANT",
-                    },
-                });
-            } else {
-                exe.root_module.addCSourceFile(.{
-                    .file = b.path("src/c/zync_vaapi_stub.c"),
-                    .flags = &.{"-D_REENTRANT"},
-                });
-            }
-        } else {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_hw_stub.c"),
-                .flags = &.{"-D_REENTRANT"},
-            });
-        }
-        if (tiles_enabled) {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_tile.c"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{turbojpeg_include},
-                    ) catch @panic("OOM"),
-                    "-D_REENTRANT",
-                },
-            });
-        } else {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_tile_stub.c"),
-                .flags = &.{"-D_REENTRANT"},
-            });
-        }
-        if (vpx_enabled) {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp9.c"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{vpx_include},
-                    ) catch @panic("OOM"),
-                    "-D_REENTRANT",
-                },
-            });
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp8.c"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{vpx_include},
-                    ) catch @panic("OOM"),
-                    "-D_REENTRANT",
-                },
-            });
-        } else {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp9_stub.c"),
-                .flags = &.{"-D_REENTRANT"},
-            });
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp8_stub.c"),
-                .flags = &.{"-D_REENTRANT"},
-            });
-        }
-        if (openh264_enabled) {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_openh264.cpp"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{openh264_include},
-                    ) catch @panic("OOM"),
-                    "-std=c++11",
-                    "-fno-exceptions",
-                    "-fno-rtti",
-                    "-D_REENTRANT",
-                },
-            });
-        } else {
-            exe.root_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_openh264_stub.c"),
-                .flags = &.{"-D_REENTRANT"},
-            });
-        }
+        addCbackendSources(
+            b,
+            exe.root_module,
+            pw_include,
+            spa_include,
+            gpu_enabled,
+            vaapi_enabled,
+            vaapi_include,
+            openh264_enabled,
+            openh264_include,
+        );
     }
+    exe.root_module.addImport("build_options", options_module);
+    exe.root_module.addImport("vpx_bindings", vpx_bindings);
+    exe.root_module.addImport("turbojpeg_bindings", turbojpeg_bindings);
     b.installArtifact(exe);
 
-    // Tests cover the CLI, configuration and the desktop protocol modules.
+    // Tests cover the CLI, configuration, codec wrappers, and desktop protocol modules.
     const test_module = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -345,112 +276,99 @@ pub fn build(b: *std.Build) void {
             vaapi_enabled,
             vaapi_lib_dir,
         );
-        test_module.addCSourceFile(.{
-            .file = b.path("src/c/zync_x264_stub.c"),
-            .flags = &.{},
-        });
-        if (gpu_enabled) {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_hw.c"),
-                .flags = &.{},
-            });
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_nvenc.c"),
-                .flags = &.{},
-            });
-            if (vaapi_enabled) {
-                test_module.addCSourceFile(.{
-                    .file = b.path("src/c/zync_vaapi.c"),
-                    .flags = &.{
-                        std.fmt.allocPrint(b.allocator, "-I{s}", .{vaapi_include}) catch @panic("OOM"),
-                    },
-                });
-            } else {
-                test_module.addCSourceFile(.{
-                    .file = b.path("src/c/zync_vaapi_stub.c"),
-                    .flags = &.{},
-                });
-            }
-        } else {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_hw_stub.c"),
-                .flags = &.{},
-            });
-        }
-        if (tiles_enabled) {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_tile.c"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{turbojpeg_include},
-                    ) catch @panic("OOM"),
-                },
-            });
-        } else {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_tile_stub.c"),
-                .flags = &.{},
-            });
-        }
-        if (vpx_enabled) {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp9.c"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{vpx_include},
-                    ) catch @panic("OOM"),
-                },
-            });
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp8.c"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{vpx_include},
-                    ) catch @panic("OOM"),
-                },
-            });
-        } else {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp9_stub.c"),
-                .flags = &.{},
-            });
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_vp8_stub.c"),
-                .flags = &.{},
-            });
-        }
-        if (openh264_enabled) {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_openh264.cpp"),
-                .flags = &.{
-                    std.fmt.allocPrint(
-                        b.allocator,
-                        "-I{s}",
-                        .{openh264_include},
-                    ) catch @panic("OOM"),
-                    "-std=c++11",
-                    "-fno-exceptions",
-                    "-fno-rtti",
-                },
-            });
-        } else {
-            test_module.addCSourceFile(.{
-                .file = b.path("src/c/zync_openh264_stub.c"),
-                .flags = &.{},
-            });
-        }
+        addCbackendSources(
+            b,
+            test_module,
+            pw_include,
+            spa_include,
+            gpu_enabled,
+            vaapi_enabled,
+            vaapi_include,
+            openh264_enabled,
+            openh264_include,
+        );
     }
+    test_module.addImport("build_options", options_module);
+    test_module.addImport("vpx_bindings", vpx_bindings);
+    test_module.addImport("turbojpeg_bindings", turbojpeg_bindings);
     const unit_tests = b.addTest(.{ .root_module = test_module });
     const run_tests = b.addRunArtifact(unit_tests);
 
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_tests.step);
+}
+
+fn addCbackendSources(
+    b: *std.Build,
+    module: *std.Build.Module,
+    pw_include: []const u8,
+    spa_include: []const u8,
+    gpu_enabled: bool,
+    vaapi_enabled: bool,
+    vaapi_include: []const u8,
+    openh264_enabled: bool,
+    openh264_include: []const u8,
+) void {
+    module.addCSourceFile(.{
+        .file = b.path("src/c/zync_pw.c"),
+        .flags = &.{
+            std.fmt.allocPrint(b.allocator, "-I{s}", .{pw_include}) catch @panic("OOM"),
+            std.fmt.allocPrint(b.allocator, "-I{s}", .{spa_include}) catch @panic("OOM"),
+            "-D_REENTRANT",
+        },
+    });
+    if (gpu_enabled) {
+        module.addCSourceFile(.{
+            .file = b.path("src/c/zync_nvenc.c"),
+            .flags = &.{"-D_REENTRANT"},
+        });
+        if (vaapi_enabled) {
+            module.addCSourceFile(.{
+                .file = b.path("src/c/zync_vaapi.c"),
+                .flags = &.{
+                    std.fmt.allocPrint(b.allocator, "-I{s}", .{vaapi_include}) catch @panic("OOM"),
+                    "-D_REENTRANT",
+                },
+            });
+        }
+    }
+    if (openh264_enabled) {
+        module.addCSourceFile(.{
+            .file = b.path("src/c/zync_openh264.cpp"),
+            .flags = &.{
+                std.fmt.allocPrint(b.allocator, "-I{s}", .{openh264_include}) catch @panic("OOM"),
+                "-std=c++11",
+                "-fno-exceptions",
+                "-fno-rtti",
+                "-D_REENTRANT",
+            },
+        });
+    }
+}
+
+fn addHeaderBinding(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.Optimize,
+    enabled: bool,
+    header: []const u8,
+    include_dir: []const u8,
+    disabled_source: []const u8,
+) *std.Build.Module {
+    if (!enabled) {
+        return b.createModule(.{
+            .root_source_file = b.path(disabled_source),
+            .target = target,
+            .optimize = optimize,
+        });
+    }
+    const translate = b.addTranslateC(.{
+        .root_source_file = b.path(header),
+        .target = target,
+        .optimize = optimize,
+    });
+    translate.addIncludePath(.{ .cwd_relative = include_dir });
+    return translate.createModule();
 }
 
 fn linkDesktopLibs(

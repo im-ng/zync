@@ -26,8 +26,12 @@ packages**.
   `libpipewire-0.3-dev`, `libpam0g-dev`, `libturbojpeg0-dev`). Their own
   licenses and notices are supplied by those packages.
 - **Removed encoders:** x264 and FFmpeg are not present and are not built.
-  `src/c/zync_x264_stub.c` and `src/video/x264.zig` are Zync-authored stub /
-  dormant-wrapper code and contain no x264 source.
+  `src/video/x264.zig` is Zync-authored dormant-wrapper code and contains no
+  x264 source; no x264 C stub is compiled.
+- **Binding inputs:** `src/cimport/vpx.h` and `src/cimport/turbojpeg.h` are tiny
+  Zync-authored headers that include the system libvpx and libturbojpeg headers
+  for build-time `translate-c` bindings. They contain no third-party code; the
+  generated bindings compile against the system libraries and are not vendored.
 
 If you redistribute the source tree or a source archive, keep `LICENSE`,
 `THIRD_PARTY_NOTICES.md`, and the notice in `src/c/nvEncodeAPI.h`.
@@ -42,15 +46,15 @@ installed under `/usr/share/doc/zync/`.
 | Component | What it is and how Zync uses it | License | Source tree | Binary / distribution |
 | --- | --- | --- | --- | --- |
 | OpenH264 | Default CPU H.264 encoder (`src/c/zync_openh264.cpp`; `libopenh264.so`) | BSD-2-Clause (upstream); Debian's OpenH264 source also contains permissive/MPL-2.0 files noted in its package copyright | Not vendored; build needs `libopenh264-dev` | Dynamically linked (`libopenh264-8`); installed from the distribution, not bundled |
-| libva / libva-drm / libdrm | VA-API display/driver loader and DRM render-node binding for direct Intel/AMD H.264 encoding (`src/c/zync_vaapi.c`) | MIT / Expat (`libdrm` is MIT) | Not vendored; build needs `libva-dev` | Dynamically linked (`libva2`, `libva-drm2` plus `libdrm2` dependency); distribution supplies notices |
-| libvpx | Optional VP8 and VP9 encoders (`src/c/zync_vp8.c`, `src/c/zync_vp9.c`; `libvpx.so`) | BSD-3-Clause | Not vendored; build needs `libvpx-dev` | Dynamically linked (`libvpx9`); used only for `--video vp8` / `--video vp9` |
-| libturbojpeg | Optional experimental JPEG tile encoder (`src/c/zync_tile.c`; `libturbojpeg.so`) | BSD-3-Clause | Not vendored; build needs `libturbojpeg0-dev` | Dynamically linked when tile support is compiled in; otherwise a Zync stub is built |
+| libva / libva-drm / libdrm | VA-API display/driver loader and DRM render-node binding for direct Intel/AMD H.264 encoding (`src/video/hw_vaapi.zig`, `src/c/zync_vaapi.c`) | MIT / Expat (`libdrm` is MIT) | Not vendored; build needs `libva-dev` | Dynamically linked (`libva2`, `libva-drm2` plus `libdrm2` dependency); distribution supplies notices |
+| libvpx | Optional VP8 and VP9 encoders (`src/video/libvpx.zig`, `src/video/vp8.zig`, `src/video/vp9.zig`, build-time bindings from `src/cimport/vpx.h`; `libvpx.so`) | BSD-3-Clause | Not vendored; build needs `libvpx-dev` | Dynamically linked (`libvpx9`); used only for `--video vp8` / `--video vp9` |
+| libturbojpeg | Optional experimental JPEG tile encoder (`src/video/tile_turbojpeg.zig`, build-time bindings from `src/cimport/turbojpeg.h`; `libturbojpeg.so`) | BSD-3-Clause | Not vendored; build needs `libturbojpeg0-dev` | Dynamically linked when tile support is compiled in; otherwise a Zig stub is built |
 | OpenSSL | HTTPS/TLS and certificate handling (`libssl.so`, `libcrypto.so`) | Apache-2.0 | Not vendored; build needs `libssl-dev` | Dynamically linked (`libssl3t64`); OpenSSL's own Apache-2.0 notice applies |
 | PipeWire | Screen-capture frame delivery (`libpipewire-0.3.so`) | Expat/MIT and LGPL-2.1+ (mixed source; Debian package copyright documents both) | Not vendored; build needs `libpipewire-0.3-dev` | Dynamically linked system library; distribution supplies full notices |
 | PAM | Linux account password checking (`libpam.so`) | BSD-3-Clause or GPL-2.0+ (dual-licensed source); Zync links the system library and does not copy PAM code | Not vendored; build needs `libpam0g-dev` | Dynamically linked system library (`libpam0g`); distribution supplies notices |
 | glibc | C runtime (`libc.so.6`) | LGPL-2.1+ | System toolchain | Dynamically linked base system library |
 | NVIDIA NVENC | Optional hardware H.264 interface (`src/c/zync_nvenc.c`) | Header: MIT. Runtime driver: proprietary NVIDIA software | Header vendored at `src/c/nvEncodeAPI.h`; no NVIDIA library needed at build time | Header compiled in; `libnvidia-encode.so.1` and `libcuda.so.1` are loaded from the user's installed NVIDIA driver at runtime and are **not** distributed by Zync; requires NVENC API 12.1+ (Linux driver 530.41+) |
-| x264 / FFmpeg | Removed H.264/software encoder paths | Not included (GPL/LGPL/GPL builds previously used) | Removed; only Zync's dormant x264 stub remains and is never called | Not linked; no x264 or FFmpeg packages in `Depends` |
+| x264 / FFmpeg | Removed H.264/software encoder paths | Not included (GPL/LGPL/GPL builds previously used) | Removed; only Zync's dormant x264 wrapper remains and is never called; no C stub is compiled | Not linked; no x264 or FFmpeg packages in `Depends` |
 
 `libstdc++` and `libgcc_s` are pulled in transitively by some distribution
 codec packages (notably OpenH264) under the system toolchain's runtime

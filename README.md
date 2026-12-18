@@ -104,9 +104,9 @@ VP9 and VP8 paths. `libva` enables direct VA-API hardware H.264 on Intel/AMD;
 NVENC is loaded dynamically from the NVIDIA driver at runtime with no build-time
 NVIDIA library. `libturbojpeg` enables experimental tile mode.
 
-Missing optional libraries compile stub backends; the default OpenH264 path
+Missing optional libraries use Zig stub backends; the default OpenH264 path
 requires `libopenh264-dev` at build time. x264 and FFmpeg are no longer linked;
-only the dormant x264 C stub is compiled and never called.
+the dormant x264 wrapper is never called and no x264 stub is compiled.
 
 Normal installs under `/usr` need no extra variables. If the libraries live in a
 custom prefix, set `ZYNC_PIPEWIRE_INCLUDE`, `ZYNC_SPA_INCLUDE`,
@@ -369,8 +369,8 @@ Zync's own source is Apache-2.0; see [LICENSE](LICENSE). The vendored NVIDIA
 system codec and desktop libraries (OpenH264 BSD-2, libvpx/libturbojpeg BSD-3,
 libva/libdrm MIT, OpenSSL Apache-2.0, PipeWire, PAM, glibc); NVENC is loaded
 dynamically from the installed NVIDIA driver. No GPL codec libraries are
-linked: x264 and FFmpeg have been removed and the dormant x264 stub is never
-called. See [Third-party notices](THIRD_PARTY_NOTICES.md) for what is in the
+linked: x264 and FFmpeg have been removed and the dormant x264 wrapper is
+never called. See [Third-party notices](THIRD_PARTY_NOTICES.md) for what is in the
 source tree versus each binary/package distribution, the required notices, and
 full license texts. H.264 patent licensing is separate from copyright
 licensing.
