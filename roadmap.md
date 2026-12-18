@@ -12,6 +12,7 @@
 - **Memory:** fixed buffers are two PipeWire capture buffers, two capture-slot buffers, four 1 MiB-floor encoded slots, and one I420 plane (about 40 MiB fixed at 1080p). The default OpenH264 encoder adds roughly 30–50 MiB at 1080p (~75–95 MiB total RSS); direct VA-API measured ~37 MiB steady on Intel UHD 630; optional libvpx VP8 uses ~60–80 MiB and VP9 ~175–195 MiB. With no browser connected, capture is paused and those mappings/frame/conversion buffers plus the codec context are released; the next viewer recreates them on demand.
 - **Hardening:** active connections are capped at 32 with a 10-second TLS handshake deadline and a 30-second idle timeout; the listener binds exclusively so two Zync instances cannot share port 7731. Capture, tray, and injector threads are joinable, portal/D-Bus waits cancel on shutdown, and startup failure paths unwind cleanly. Streaming waits use condition variables instead of 1–2 ms polling, and `--debug`/`ZYNC_DEBUG=1` opts into per-second diagnostics.
 - **Licensing and distribution:** Zync's own source is Apache-2.0 with a vendored MIT NVIDIA `nvEncodeAPI.h`; runtime dependencies are permissive system libraries with no GPL codec linkage (x264 and FFmpeg removed). Source and `.deb` packages carry `THIRD_PARTY_NOTICES.md` / `LICENSE` / Debian `copyright` notices, and the site installer lives at https://im-ng.github.io/zync/install.sh (source `docs/public/install.sh`).
+- **Codec boundary:** VP8/VP9, tile encoding, the hardware dispatcher, and optional-library stubs live in Zig; `src/c/` contains only PipeWire, the OpenH264 C++ shim, and the direct VA-API/NVENC shims.
 
 ## Shipped
 
@@ -26,6 +27,16 @@
 | 6 | `zync doctor`, `zync systemd-unit`, graceful shutdown, logout, tray icon, notification, Debian package | 🚧 Partial — metadata cursor overlay and resume sharing remain |
 | 7 | WebRTC transport | ⏳ Planned |
 | Hardening | Joinable capture/tray/injector threads, cancellable portal waits, ordered startup cleanup, one `EncodedSlot` streaming path, exclusive listener binding, 32-connection cap with TLS/idle timeouts, opt-in diagnostics, condition waits, idle buffer/codec release, and third-party notices in source/packages | ✅ |
+| Codec boundary | VP8/VP9 libvpx, libturbojpeg tile, hardware dispatcher, and optional-library stubs moved to Zig; build-time translate-c bindings for system libvpx/libturbojpeg headers; VP8/VP9/tile tests and optional-library build matrix verified | ✅ |
+
+## Codec boundary
+
+The simple codec glue now lives in Zig:
+
+- libvpx VP8/VP9 (`src/video/vp8.zig`, `src/video/vp9.zig`, `src/video/libvpx.zig`), libturbojpeg tiles (`src/video/tile.zig`, `src/video/tile_turbojpeg.zig`), the hardware dispatcher (`src/video/hw.zig`, `src/video/hw_gpu.zig`), and all optional-library stubs are Zig. Zig 0.17 removed `@cImport`, so `build.zig` translates the system libvpx and libturbojpeg headers (`src/cimport/`) with `std.Build.addTranslateC`.
+- The remaining C/C++ boundary is the PipeWire bridge (`src/c/zync_pw.c`), the OpenH264 C++ shim (`src/c/zync_openh264.cpp`), and the direct VA-API (`src/c/zync_vaapi.c`) and NVENC (`src/c/zync_nvenc.c`) shims.
+- Revisit the VA-API and NVENC shims only after the direct hardware paths are tested on real Intel/AMD and NVIDIA machines. Keep the OpenH264 C++ shim because OpenH264 exposes C++ classes.
+- Verified with `zig build test` for the default build, tile-enabled build, `-Dgpu=false`, optional libraries absent, and VA-API absent with GPU enabled; local Intel VA-API and OpenH264 smoke tests encoded keyframes. NVENC runtime validation still needs an NVIDIA machine.
 
 ## Next best steps (personal use)
 

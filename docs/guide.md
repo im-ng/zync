@@ -142,7 +142,7 @@ scripts/run-local.sh --video tiles
   It uses `libturbojpeg` and requires a build with its development files. It is not the default, and the packaged service uses OpenH264 H.264 by default.
 
 > [!NOTE]
-> Zync does not implement video encoding itself. Default CPU H.264 encoding uses OpenH264 (BSD-2-Clause). Direct hardware H.264 uses libva/libva-drm (MIT) for VA-API or dynamically loads the NVIDIA driver's NVENC interface; the vendored NVIDIA `nvEncodeAPI.h` header is MIT. Optional VP9/VP8 use libvpx (BSD-3-Clause), and tile mode uses libturbojpeg (BSD-3-Clause). No GPL libraries are linked: x264 and FFmpeg have been removed, with only a dormant x264 C stub compiled and never called. See [Video encoding and library licenses](./limitations.md#video-encoding-and-library-licenses).
+> Zync does not implement video encoding itself. Default CPU H.264 encoding uses OpenH264 (BSD-2-Clause). Direct hardware H.264 uses libva/libva-drm (MIT) for VA-API or dynamically loads the NVIDIA driver's NVENC interface; the vendored NVIDIA `nvEncodeAPI.h` header is MIT. Optional VP9/VP8 use libvpx (BSD-3-Clause), and tile mode uses libturbojpeg (BSD-3-Clause). No GPL libraries are linked: x264 and FFmpeg have been removed, and the dormant x264 wrapper is never called. See [Video encoding and library licenses](./limitations.md#video-encoding-and-library-licenses).
 
 Check the active mode in the log:
 

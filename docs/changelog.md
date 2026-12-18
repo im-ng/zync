@@ -9,7 +9,7 @@ description: "Zync changelog: release notes, browser and WebSocket fixes, HTTPS 
 
 ## 2026 — H.264/OpenH264 default, direct hardware, release packages, and lifecycle tools
 
-- H.264 via OpenH264 software encoding is now the default (`--video h264 --gpu cpu`). Direct hardware H.264 is opt-in with `--gpu auto`/`vaapi`/`nvenc`. VP9/VP8 remain optional libvpx modes. Zync never silently falls back between encoders, and x264/FFmpeg have been removed (the dormant x264 stub is never called).
+- H.264 via OpenH264 software encoding is now the default (`--video h264 --gpu cpu`). Direct hardware H.264 is opt-in with `--gpu auto`/`vaapi`/`nvenc`. VP9/VP8 remain optional libvpx modes. Zync never silently falls back between encoders, and x264/FFmpeg have been removed (the dormant x264 wrapper is never called and no stub is compiled).
 - Added a remove helper (`scripts/remove.sh`, installed as `/usr/bin/zync-remove`) and Debian `prerm`/`postrm` hooks to stop services and delete package/system/user Zync references.
 - Added `scripts/dev-default.sh` for a fast Debug build and run with default settings.
 - Added a GitHub Release workflow that builds amd64 and arm64 `.deb` packages with baseline CPU targets, SHA-256 checksums, an `install.sh` asset, SBOM, and GitHub artifact attestations, plus `docs/public/install.sh` (served at https://im-ng.github.io/zync/install.sh) to install from those release assets.
@@ -17,7 +17,8 @@ description: "Zync changelog: release notes, browser and WebSocket fixes, HTTPS 
 - Reduced the fixed 1080p buffer budget from about 72 MB to about 40 MB: two PipeWire capture buffers instead of four, a double-buffered capture slot instead of triple, and 1 MiB-floor encoded slots/connection buffers instead of 2 MiB.
 - Added a low-memory `--video vp8` libvpx option (~60–80 MB encoder working set at 1080p instead of ~175–195 MB for VP9) and documented libvpx's internal memory costs.
 - Paused PipeWire capture and encoding when no browser is connected and released the dmabuf mappings, capture-slot, conversion, output buffers, and codec context (~44 MB of frame buffers plus the encoder working set) while idle; the next viewer recreates them on demand.
-- Removed the x264 dependency and CPU H.264 encoder, keeping `src/c/zync_x264_stub.c` compiled but unhooked.
+- Removed the x264 dependency and CPU H.264 encoder. The dormant `src/video/x264.zig` wrapper is never called and no x264 C stub is compiled.
+- Moved the libvpx VP8/VP9 wrappers, libturbojpeg tile wrapper, hardware dispatcher, and optional-library stubs into Zig. Zig 0.17 translates the system libvpx and libturbojpeg headers at build time (`src/cimport/`); the remaining C/C++ boundary is PipeWire, the OpenH264 C++ shim, and the direct VA-API/NVENC shims. Added VP8/VP9 and tile wrapper tests and verified default, tile-enabled, `-Dgpu=false`, optional-library-absent, and VA-API-absent builds.
 - Added OpenH264 as the default software H.264 path (`--video h264 --gpu cpu`, BSD-2-Clause). At 1080p on a 6-core desktop CPU it encodes in about 4.7 ms/frame with ~30 MB init / ~46 MB steady RSS and decodes correctly in OpenH264.
 - Replaced the FFmpeg-based GPU path with direct VA-API (`libva`/`libva-drm`) and dynamically loaded NVENC (vendored MIT `nvEncodeAPI.h`), removing FFmpeg from builds and packages. Direct VA-API verified on Intel UHD 630; NVENC compile/load-path verified for an NVIDIA test machine.
 - Zync now builds with only permissive runtime codec dependencies: OpenH264 (BSD-2), libvpx/libturbojpeg (BSD-3), libva/libdrm (MIT); no GPL codec libraries are linked.
