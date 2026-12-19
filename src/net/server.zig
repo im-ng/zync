@@ -868,7 +868,10 @@ fn runMode(
         .{ config.listen, config.port, mode },
     ));
 
-    if (backend == .portal) {
+    // The greeter runs before any user GNOME session and has no tray. Both the
+    // normal portal backend and the logged-in remote pre-login user session
+    // (direct backend, watch_handoff=false) can show a tray icon.
+    if (backend == .portal or !watch_handoff) {
         if (dbus_address) |bus_address| {
             if (publicUrl(allocator, io, config)) |url| {
                 tray_url = url;
