@@ -52,7 +52,7 @@ Flags and environment variables are listed in [API](./api.md). Key options:
 ## Tray, diagnostics, and shutdown
 
 - The tray menu provides **Open in browser**, the server URL, **Quit Zync**, and
-  **Control panel** when `zync-hub` is installed.
+  **Control panel** when `zync-hub` is installed on `PATH`; otherwise the control-panel action opens the browser.
 - A startup notification shows the server URL.
 - `zync doctor` checks session type, D-Bus, PipeWire, portal, certificate, and port.
 - `--debug` / `ZYNC_DEBUG=1` enables per-second capture, encoder, and sender logs.

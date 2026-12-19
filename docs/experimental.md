@@ -11,6 +11,8 @@ These features are experimental and target Debian 13 with GNOME 48 and GDM 48.
 
 `zync-hub` is an optional DVUI Wayland control panel. It shows and controls `zync.service` and `wg-quick@<interface>.service`, highlights missing dependencies, and copies quick-setup commands. The tray menu adds **Control panel**.
 
+The `.deb` does not include `zync-hub`; build it with `-Dhub=true` and install it on `PATH`, otherwise **Control panel** (and clicking the tray icon) falls back to opening the browser.
+
 ```bash
 zig build -Dhub=true -Doptimize=ReleaseFast
 scripts/dev-hub.sh --wg-interface wg0

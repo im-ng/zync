@@ -31,7 +31,7 @@ description: "Key Zync design choices: GNOME portals, fixed buffers, OpenH264 by
 
 - **Browser:** decode with WebCodecs, present on `requestAnimationFrame`, bound decode/tile queues, request keyframes on backlog; coalesce pointer motion to one update per frame; release input with `Ctrl+Alt+Shift` or window blur.
 - **Mode-aware login page:** explicitly labels the pre-login passkey versus the Linux account password, and shows the 3-step pre-login sequence.
-- **Tray:** StatusNotifierItem + minimal DBusMenu directly over D-Bus; one startup notification with the URL; **Control panel** launches `zync-hub` when installed. Needs `gnome-shell-extension-appindicator` on stock GNOME.
+- **Tray:** StatusNotifierItem + minimal DBusMenu directly over D-Bus; one startup notification with the URL; **Control panel** launches `zync-hub` when installed on `PATH`, otherwise falls back to the browser. Needs `gnome-shell-extension-appindicator` on stock GNOME.
 - **Service:** systemd user unit enabled globally at `graphical-session.target`; in remote pre-login sessions `ExecCondition=/usr/libexec/zync-service-check` skips it so the direct pre-login backend owns port `7731`. Clean shutdown closes connections, capture, encoder, input, and portal session; `/logout` clears the cookie.
 - **Distribution:** GitHub Releases provide amd64/arm64 `.deb` packages with checksums, SBOM, attestations, and `install.sh`. Cross-distro packaging, macOS server, WebRTC, audio, clipboard, multi-monitor, and EIS remain future work.
 
