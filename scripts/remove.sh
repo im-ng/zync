@@ -165,6 +165,18 @@ fi
 for path in \
   /usr/bin/zync \
   /usr/bin/zync-remove \
+  /usr/sbin/zync-prelogin-setup \
+  /usr/libexec/zync-prelogin-greeter \
+  /usr/libexec/zync-prelogin-user \
+  /usr/libexec/zync-prelogin-trigger \
+  /usr/libexec/zync-service-check \
+  /usr/share/zync/prelogin \
+  /usr/share/gdm/greeter/autostart/org.zync.Prelogin.desktop \
+  /etc/xdg/autostart/org.zync.PreloginUser.desktop \
+  /etc/systemd/system/zync-prelogin.service \
+  /etc/dbus-1/system.d/org.zync.prelogin.conf \
+  /etc/zync/prelogin.conf \
+  /etc/zync/prelogin \
   /usr/lib/systemd/user/zync.service \
   /usr/lib/systemd/user/graphical-session.target.wants/zync.service \
   /etc/systemd/user/zync.service \
@@ -175,8 +187,11 @@ for path in \
 do
   remove_path "$path"
 done
-
 if [ "$DRY_RUN" -eq 0 ]; then
+  systemctl disable --now zync-prelogin.service >/dev/null 2>&1 || true
+  if getent passwd zync-prelogin >/dev/null 2>&1; then
+    userdel zync-prelogin >/dev/null 2>&1 || true
+  fi
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
   fi

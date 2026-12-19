@@ -1,0 +1,25 @@
+#!/bin/sh
+# Exit non-zero (1) to make systemd skip zync.service in a remote GDM session.
+# Remote GDM sessions have no portal approval path and are served with the
+# direct Mutter backend by zync-prelogin-user on the same port.
+sid="${XDG_SESSION_ID:-}"
+remote=""
+if [ -n "$sid" ]; then
+  remote=$(loginctl show-session "$sid" -p Remote --value 2>/dev/null || true)
+else
+  user="${USER:-$(id -un)}"
+  for candidate in $(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$user" '$3 == u {print $1}'); do
+    info=$(loginctl show-session "$candidate" -p Class -p Type -p State -p Remote 2>/dev/null)
+    class=$(printf '%s\n' "$info" | sed -n 's/^Class=//p')
+    type=$(printf '%s\n' "$info" | sed -n 's/^Type=//p')
+    state=$(printf '%s\n' "$info" | sed -n 's/^State=//p')
+    if [ "$class" = "user" ] && [ "$type" = "wayland" ] && [ "$state" = "active" ]; then
+      remote=$(printf '%s\n' "$info" | sed -n 's/^Remote=//p')
+      break
+    fi
+  done
+fi
+if [ "$remote" = "yes" ]; then
+  exit 1
+fi
+exit 0

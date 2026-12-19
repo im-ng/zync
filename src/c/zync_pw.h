@@ -21,6 +21,13 @@ int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
     zync_pw_frame_fn on_frame, zync_pw_state_fn on_state,
     void *user, struct zync_pw **out, int diag_enabled);
 
+/* Connect to the session's default PipeWire daemon directly. Used by the
+ * greeter spike where Mutter exposes a PipeWire node without a portal fd. */
+int zync_pw_start_default(const char *target_serial, uint32_t node_id,
+    uint32_t width, uint32_t height, uint32_t max_fps,
+    zync_pw_frame_fn on_frame, zync_pw_state_fn on_state,
+    void *user, struct zync_pw **out, int diag_enabled);
+
 /* Pause or resume frame delivery without tearing down the portal stream. */
 void zync_pw_set_active(struct zync_pw *pw, int active);
 

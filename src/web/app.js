@@ -320,7 +320,29 @@ window.addEventListener('load', () => {
   socket.addEventListener('close', (event) => {
     console.info('zync: WebSocket closed', event.code, event.reason, event.wasClean);
     setStatus('Disconnected');
-    showError('The connection closed. Reload the page to try again.');
+    showError('Connection closed. Waiting for the desktop to come back…');
+    // A GDM login ends the greeter process and starts the user session on
+    // the same URL. Wait until the new server answers, then go to its login
+    // page instead of leaving a dead viewer.
+    let reconnecting = false;
+    const probe = async () => {
+      if (reconnecting) return;
+      reconnecting = true;
+      try {
+        const response = await fetch(`/zync.png?reconnect=${Date.now()}`, {
+          cache: 'no-store',
+        });
+        if (response.ok) {
+          location.href = '/';
+          return;
+        }
+      } catch (err) {
+        // Server is between sessions; try again.
+      }
+      reconnecting = false;
+      setTimeout(probe, 1500);
+    };
+    setTimeout(probe, 1500);
   });
   socket.addEventListener('error', () => showError('WebSocket error.'));
 

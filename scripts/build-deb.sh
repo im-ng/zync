@@ -71,6 +71,41 @@ install -D -m 0644 "$ROOT/src/web/zync.png" \
   "$STAGE/usr/share/icons/hicolor/128x128/apps/zync.png"
 install -D -m 0644 "$ROOT/packaging/systemd/zync.service" \
   "$STAGE/usr/lib/systemd/user/zync.service"
+install -D -m 0644 "$ROOT/packaging/prelogin/zync-prelogin.service" \
+  "$STAGE/etc/systemd/system/zync-prelogin.service"
+install -D -m 0755 "$ROOT/packaging/prelogin/zync-prelogin-greeter" \
+  "$STAGE/usr/libexec/zync-prelogin-greeter"
+install -D -m 0755 "$ROOT/packaging/prelogin/zync-prelogin-user" \
+  "$STAGE/usr/libexec/zync-prelogin-user"
+install -D -m 0755 "$ROOT/packaging/prelogin/zync-prelogin-trigger" \
+  "$STAGE/usr/libexec/zync-prelogin-trigger"
+install -D -m 0755 "$ROOT/packaging/prelogin/zync-service-check" \
+  "$STAGE/usr/libexec/zync-service-check"
+install -D -m 0644 "$ROOT/packaging/prelogin/org.zync.Prelogin.desktop" \
+  "$STAGE/usr/share/gdm/greeter/autostart/org.zync.Prelogin.desktop"
+install -D -m 0644 "$ROOT/packaging/prelogin/org.zync.PreloginUser.desktop" \
+  "$STAGE/etc/xdg/autostart/org.zync.PreloginUser.desktop"
+install -D -m 0644 "$ROOT/packaging/prelogin/org.zync.prelogin.conf" \
+  "$STAGE/etc/dbus-1/system.d/org.zync.prelogin.conf"
+install -d -m 0755 "$STAGE/usr/share/zync/prelogin"
+install -m 0755 "$ROOT/packaging/prelogin/zync-prelogin-greeter" \
+  "$STAGE/usr/share/zync/prelogin/zync-prelogin-greeter"
+install -m 0755 "$ROOT/packaging/prelogin/zync-prelogin-user" \
+  "$STAGE/usr/share/zync/prelogin/zync-prelogin-user"
+install -m 0755 "$ROOT/packaging/prelogin/zync-prelogin-trigger" \
+  "$STAGE/usr/share/zync/prelogin/zync-prelogin-trigger"
+install -m 0755 "$ROOT/packaging/prelogin/zync-service-check" \
+  "$STAGE/usr/share/zync/prelogin/zync-service-check"
+install -m 0644 "$ROOT/packaging/prelogin/zync-prelogin.service" \
+  "$STAGE/usr/share/zync/prelogin/zync-prelogin.service"
+install -m 0644 "$ROOT/packaging/prelogin/org.zync.Prelogin.desktop" \
+  "$STAGE/usr/share/zync/prelogin/org.zync.Prelogin.desktop"
+install -m 0644 "$ROOT/packaging/prelogin/org.zync.PreloginUser.desktop" \
+  "$STAGE/usr/share/zync/prelogin/org.zync.PreloginUser.desktop"
+install -m 0644 "$ROOT/packaging/prelogin/org.zync.prelogin.conf" \
+  "$STAGE/usr/share/zync/prelogin/org.zync.prelogin.conf"
+install -D -m 0755 "$ROOT/scripts/setup-prelogin.sh" \
+  "$STAGE/usr/sbin/zync-prelogin-setup"
 install -D -m 0644 "$ROOT/packaging/debian/copyright" \
   "$STAGE/usr/share/doc/zync/copyright"
 install -D -m 0644 "$ROOT/LICENSE" \
@@ -143,9 +178,14 @@ cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+  if ! getent passwd zync-prelogin >/dev/null 2>&1; then
+    useradd --system --no-create-home --home-dir / --shell /usr/sbin/nologin zync-prelogin || true
+  fi
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t /usr/share/icons/hicolor || :
   fi
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl reload dbus.service >/dev/null 2>&1 || true
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] &&
      command -v runuser >/dev/null 2>&1; then
     uid="$(id -u "$SUDO_USER")"

@@ -5,7 +5,14 @@
     // `zig build test` prints the exact value to use in its error message.
     .fingerprint = 0x5123baf0985a2857,
     .minimum_zig_version = "0.17.0",
-    .dependencies = .{},
+    .dependencies = .{
+        // Used only by the experimental zync-hub control panel (-Dhub=true).
+        .dvui = .{
+            .url = "git+https://github.com/david-vanderson/dvui#9b3b721599987afaf1581daf61f66afdc90f4ad4",
+            .hash = "dvui-0.6.0-dev-AQFJmR85BAGO2fOE_uN3PVCwCIQAL7UULn_Ldel2x7FG",
+            .lazy = true,
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",

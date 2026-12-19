@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Zync Pre-login Greeter
+Exec=/usr/libexec/zync-prelogin-greeter
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

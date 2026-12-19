@@ -1,0 +1,15 @@
+[Unit]
+Description=Zync pre-login remote greeter trigger
+After=dbus.service gdm.service
+Wants=gdm.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/zync-prelogin-trigger
+User=zync-prelogin
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

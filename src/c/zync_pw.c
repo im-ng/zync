@@ -57,6 +57,8 @@ struct zync_pw {
     uint32_t format;
     uint32_t width;
     uint32_t height;
+    uint32_t requested_width;
+    uint32_t requested_height;
     uint64_t modifier;
     /* Scratch buffer for de-tiled frames, grown on demand. */
     unsigned char *linear;
@@ -86,22 +88,35 @@ static void on_param_changed(void *data, uint32_t id, const struct spa_pod *para
     memset(&info, 0, sizeof(info));
     /* The portal and GNOME negotiate the format; never assume BGRx. */
     if (spa_format_video_parse(param, &info) >= 0) {
-        pw->format = (uint32_t)info.info.raw.format;
-        pw->width = info.info.raw.size.width;
-        pw->height = info.info.raw.size.height;
-        pw->modifier = info.info.raw.modifier;
-        static bool logged_format = false;
-        if (!logged_format) {
-            logged_format = true;
+        const uint32_t format = (uint32_t)info.info.raw.format;
+        const uint32_t width = info.info.raw.size.width;
+        const uint32_t height = info.info.raw.size.height;
+        const uint64_t modifier = info.info.raw.modifier;
+        const bool changed = pw->format != format || pw->width != width ||
+            pw->height != height || pw->modifier != modifier;
+        pw->format = format;
+        pw->width = width;
+        pw->height = height;
+        pw->modifier = modifier;
+        if (changed) {
             fprintf(stderr,
-                "zync: negotiated format=%u size=%ux%u modifier=%llu "
-                "frame=%u/%u max=%u/%u\n",
-                (unsigned)pw->format, (unsigned)pw->width, (unsigned)pw->height,
+                "zync: negotiated format=%u size=%ux%u requested=%ux%u "
+                "modifier=%llu frame=%u/%u max=%u/%u\n",
+                (unsigned)pw->format, (unsigned)pw->width, pw->height,
+                pw->requested_width, pw->requested_height,
                 (unsigned long long)pw->modifier,
                 (unsigned)info.info.raw.framerate.num,
                 (unsigned)info.info.raw.framerate.denom,
                 (unsigned)info.info.raw.max_framerate.num,
                 (unsigned)info.info.raw.max_framerate.denom);
+            if (pw->width != pw->requested_width ||
+                pw->height != pw->requested_height)
+            {
+                fprintf(stderr,
+                    "zync: warning: capture size %ux%u differs from requested %ux%u\n",
+                    pw->width, pw->height,
+                    pw->requested_width, pw->requested_height);
+            }
         }
     }
 }
@@ -272,8 +287,8 @@ static const struct pw_stream_events stream_events = {
     .process = on_process,
 };
 
-int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
-    uint32_t width, uint32_t height, uint32_t max_fps,
+static int zync_pw_start_common(int fd, int direct, const char *target_serial,
+    uint32_t node_id, uint32_t width, uint32_t height, uint32_t max_fps,
     zync_pw_frame_fn on_frame, zync_pw_state_fn on_state,
     void *user, struct zync_pw **out, int diag_enabled) {
     *out = NULL;
@@ -282,29 +297,41 @@ int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
     pw_init(NULL, NULL);
     struct zync_pw *pw = calloc(1, sizeof(*pw));
     if (pw == NULL) {
-        close(fd);
+        if (fd >= 0) {
+            close(fd);
+        }
         return -ENOMEM;
     }
     pw->on_frame = on_frame;
     pw->on_state = on_state;
     pw->user = user;
+    pw->requested_width = width;
+    pw->requested_height = height;
     pw->diag_enabled = diag_enabled != 0;
 
     pw->loop = pw_thread_loop_new("zync-capture", NULL);
     if (pw->loop == NULL) {
-        close(fd);
+        if (fd >= 0) {
+            close(fd);
+        }
         zync_pw_stop(pw);
         return -ENOMEM;
     }
     struct pw_loop *loop = pw_thread_loop_get_loop(pw->loop);
     pw->context = pw_context_new(loop, NULL, 0);
     if (pw->context == NULL) {
-        close(fd);
+        if (fd >= 0) {
+            close(fd);
+        }
         zync_pw_stop(pw);
         return -ENOMEM;
     }
-    /* PipeWire owns the descriptor from here on: it closes it on error. */
-    pw->core = pw_context_connect_fd(pw->context, fd, NULL, 0);
+    if (direct) {
+        pw->core = pw_context_connect(pw->context, NULL, 0);
+    } else {
+        /* PipeWire owns the descriptor from here on: it closes it on error. */
+        pw->core = pw_context_connect_fd(pw->context, fd, NULL, 0);
+    }
     if (pw->core == NULL) {
         int err = -errno;
         zync_pw_stop(pw);
@@ -335,28 +362,47 @@ int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
         zync_pw_stop(pw);
         return -ENOMEM;
     }
-    /* Offer BGRx/BGRA and the modifiers GNOME's screencast can produce.
-     * Without a modifier in the offer, the negotiated format comes back
-     * with none and the buffer layout is unknown; with the choice listed,
-     * param_changed reports the real one so the de-tiler knows the layout. */
+    /* Offer BGRx/BGRA. The portal path also offers the modifiers GNOME's
+     * screencast can produce so the de-tiler knows the buffer layout. Direct
+     * GDM remote sessions have no seat ACL on /dev/dri/renderD128 (headless
+     * remote user sessions have no seat at all), so Mutter cannot allocate
+     * DmaBuf buffers there and fails with "Invalid buffer data". Omit the
+     * modifier in direct mode so Mutter falls back to MemFd buffers. */
     uint8_t pod_buffer[1024];
     struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(pod_buffer, sizeof(pod_buffer));
     struct spa_rectangle size = SPA_RECTANGLE(width, height);
-    // SPA video framerate is frames per second as num/den, not seconds/frame.
+    // Match Mutter's advertised range: a zero default framerate and a bounded
+    // maximum. A fixed non-zero framerate does not intersect the virtual
+    // screen-cast producer's format and PipeWire reports no more input formats.
+    struct spa_fraction zero_rate = SPA_FRACTION(0, 1);
+    struct spa_fraction min_rate = SPA_FRACTION(1, 1);
     struct spa_fraction rate = SPA_FRACTION(max_fps > 0 ? max_fps : 60, 1);
-    struct spa_fraction max_rate = SPA_FRACTION(max_fps > 0 ? max_fps : 60, 1);
     const struct spa_pod *params[1];
-    params[0] = spa_pod_builder_add_object(&builder,
-        SPA_TYPE_OBJECT_Format, SPA_PARAM_Format,
-        SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
-        SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
-        SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(2,
-            SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRA),
-        SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&size),
-        SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&rate),
-        SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_Fraction(&max_rate),
-        SPA_FORMAT_VIDEO_modifier, SPA_POD_CHOICE_ENUM_Long(2,
-            0, (int64_t)ZYNC_INTEL_Y_TILED));
+    if (direct) {
+        params[0] = spa_pod_builder_add_object(&builder,
+            SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
+            SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
+            SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+            SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(2,
+                SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRA),
+            SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&size),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&zero_rate),
+            SPA_FORMAT_VIDEO_maxFramerate,
+                SPA_POD_CHOICE_RANGE_Fraction(&rate, &min_rate, &rate));
+    } else {
+        params[0] = spa_pod_builder_add_object(&builder,
+            SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
+            SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
+            SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+            SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(2,
+                SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRA),
+            SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&size),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&zero_rate),
+            SPA_FORMAT_VIDEO_maxFramerate,
+                SPA_POD_CHOICE_RANGE_Fraction(&rate, &min_rate, &rate),
+            SPA_FORMAT_VIDEO_modifier, SPA_POD_CHOICE_ENUM_Long(2,
+                0, (int64_t)ZYNC_INTEL_Y_TILED));
+    }
 
     // No PW_STREAM_FLAG_MAP_BUFFERS: a tiled buffer must be mapped at full
     // dmabuf length, which PipeWire's own mapping does not guarantee.
@@ -391,6 +437,22 @@ int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
 
     *out = pw;
     return 0;
+}
+
+int zync_pw_start(int fd, const char *target_serial, uint32_t node_id,
+    uint32_t width, uint32_t height, uint32_t max_fps,
+    zync_pw_frame_fn on_frame, zync_pw_state_fn on_state,
+    void *user, struct zync_pw **out, int diag_enabled) {
+    return zync_pw_start_common(fd, 0, target_serial, node_id, width, height,
+        max_fps, on_frame, on_state, user, out, diag_enabled);
+}
+
+int zync_pw_start_default(const char *target_serial, uint32_t node_id,
+    uint32_t width, uint32_t height, uint32_t max_fps,
+    zync_pw_frame_fn on_frame, zync_pw_state_fn on_state,
+    void *user, struct zync_pw **out, int diag_enabled) {
+    return zync_pw_start_common(-1, 1, target_serial, node_id, width, height,
+        max_fps, on_frame, on_state, user, out, diag_enabled);
 }
 
 void zync_pw_set_active(struct zync_pw *pw, int active) {

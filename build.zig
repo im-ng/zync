@@ -172,6 +172,11 @@ pub fn build(b: *std.Build) void {
         "gpu",
         "Enable hardware H.264 encoders (direct VA-API / dynamically loaded NVENC)",
     );
+    const hub_enabled = b.option(
+        bool,
+        "hub",
+        "Build the experimental zync-hub DVUI control panel",
+    ) orelse false;
     // NVENC is loaded dynamically at runtime; VA-API is compiled only when
     // its development headers and libraries are present. The Zig dispatcher
     // reports unavailable backends without C stubs.
@@ -254,6 +259,41 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("vpx_bindings", vpx_bindings);
     exe.root_module.addImport("turbojpeg_bindings", turbojpeg_bindings);
     b.installArtifact(exe);
+
+    // Experimental native control panel. Kept behind -Dhub=true so the
+    // default server build stays small and dependency-free.
+    if (hub_enabled) {
+        const dvui_dep = b.dependency("dvui", .{
+            .target = target,
+            .optimize = optimize,
+            .backend = .wio,
+            .freetype = false,
+            .@"tiny-file-dialogs" = false,
+            .@"stb-image" = true,
+            .@"tree-sitter" = false,
+        });
+        const hub = b.addExecutable(.{
+            .name = "zync-hub",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/hub/main.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        hub.root_module.link_libc = linux;
+        hub.root_module.strip = true;
+        hub.root_module.addImport("dvui", dvui_dep.module("dvui_wio"));
+        b.installArtifact(hub);
+        const run_hub = b.addRunArtifact(hub);
+        run_hub.addPassthruArgs();
+        const hub_step = b.step("hub", "Run the experimental Zync Hub control panel");
+        hub_step.dependOn(&run_hub.step);
+    } else {
+        const hub_step = b.step("hub", "Run the experimental Zync Hub control panel");
+        hub_step.dependOn(&b.addFail(
+            "zync-hub is experimental; pass -Dhub=true (first build fetches DVUI/wio)",
+        ).step);
+    }
 
     // Tests cover the CLI, configuration, codec wrappers, and desktop protocol modules.
     const test_module = b.createModule(.{

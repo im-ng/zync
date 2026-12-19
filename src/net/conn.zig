@@ -36,6 +36,8 @@ pub fn serve(
     height: u32,
     fps: u32,
     description: []const u8,
+    gate_credential_path: ?[]const u8,
+    login_mode: http.LoginMode,
     transport: Transport,
 ) void {
     defer allocator.free(peer);
@@ -62,6 +64,8 @@ pub fn serve(
                 height,
                 fps,
                 description,
+                gate_credential_path,
+                login_mode,
                 &reader.interface,
                 &writer.interface,
             );
@@ -82,6 +86,8 @@ pub fn serve(
                 height,
                 fps,
                 description,
+                gate_credential_path,
+                login_mode,
                 &connection.reader,
                 &connection.writer,
             );
@@ -103,6 +109,8 @@ fn handle(
     height: u32,
     fps: u32,
     description: []const u8,
+    gate_credential_path: ?[]const u8,
+    login_mode: http.LoginMode,
     reader: *std.Io.Reader,
     writer: *std.Io.Writer,
 ) void {
@@ -121,6 +129,8 @@ fn handle(
         .height = height,
         .fps = fps,
         .description = description,
+        .gate_credential_path = gate_credential_path,
+        .login_mode = login_mode,
     };
 
     while (true) {

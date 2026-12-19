@@ -30,7 +30,7 @@ pub fn main(init: std.process.Init) !void {
             // The default path now uses HTTPS with the mkcert certificate.
             const server = @import("net/server.zig");
             const home = envValue(init.environ_map, "HOME") orelse return error.MissingHome;
-            const user = try currentUser(init.gpa, init.io, init.environ_map);
+            const user = try currentUser(allocator, init.io, init.environ_map);
             const dbus_address = envValue(init.environ_map, "DBUS_SESSION_BUS_ADDRESS");
             server.run(init.gpa, init.io, parsed.config, user, home, dbus_address) catch |err| {
                 std.debug.print("zync: startup failed: {s}\n", .{@errorName(err)});
@@ -58,6 +58,50 @@ pub fn main(init: std.process.Init) !void {
             init.io,
             @import("doctor.zig").systemd_unit,
         ),
+        .prelogin_greeter, .prelogin_user => {
+            const prelogin = @import("prelogin/run.zig");
+            const home = envValue(init.environ_map, "HOME") orelse "";
+            const user = try currentUser(allocator, init.io, init.environ_map);
+            const dbus_address = envValue(init.environ_map, "DBUS_SESSION_BUS_ADDRESS");
+            const result = if (parsed.command == .prelogin_greeter)
+                prelogin.runGreeter(
+                    allocator,
+                    init.gpa,
+                    init.io,
+                    init.environ_map,
+                    user,
+                    home,
+                    dbus_address,
+                )
+            else
+                prelogin.runUser(
+                    allocator,
+                    init.gpa,
+                    init.io,
+                    init.environ_map,
+                    user,
+                    home,
+                    dbus_address,
+                );
+            result catch |err| {
+                std.debug.print("zync: pre-login server failed: {s}\n", .{@errorName(err)});
+                std.process.exit(1);
+            };
+        },
+        .credential_hash => {
+            const credential = @import("auth/credential.zig");
+            var buffer: [4096]u8 = undefined;
+            const count = try std.Io.File.stdin().readStreaming(init.io, &.{&buffer});
+            const password = std.mem.trimEnd(u8, buffer[0..count], "\r\n");
+            const encoded = credential.hash(allocator, password) catch |err| {
+                @memset(buffer[0..count], 0);
+                std.debug.print("zync: credential hash failed: {s}\n", .{@errorName(err)});
+                std.process.exit(2);
+            };
+            @memset(buffer[0..count], 0);
+            try std.Io.File.stdout().writeStreamingAll(init.io, encoded);
+            try std.Io.File.stdout().writeStreamingAll(init.io, "\n");
+        },
     }
 }
 

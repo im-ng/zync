@@ -53,6 +53,8 @@ pub const Connection = struct {
     pending: std.ArrayList(Pending) = .empty,
     /// Pending messages decoded by `nextMessage` stay alive until shutdown.
     held: std.ArrayList(Pending) = .empty,
+    /// Decoded messages use a scratch arena that resets before the next read.
+    decode_arena: std.heap.ArenaAllocator,
 
     /// Connect to the address in `DBUS_SESSION_BUS_ADDRESS`. The address is
     /// passed in so callers can supply the graphical session's environment
@@ -66,6 +68,7 @@ pub const Connection = struct {
             .allocator = allocator,
             .io = io,
             .stream = stream,
+            .decode_arena = std.heap.ArenaAllocator.init(allocator),
         };
         errdefer self.deinit();
         try self.authenticate();
@@ -108,19 +111,29 @@ pub const Connection = struct {
         if (self.unique_name.len > 0) {
             self.allocator.free(self.unique_name);
         }
+        if (self.last_error.len > 0) {
+            self.allocator.free(self.last_error);
+        }
+        self.decode_arena.deinit();
         self.stream.close(self.io);
     }
 
     fn parseUnixPath(address: []const u8) ?[]const u8 {
-        const prefix = "unix:path=";
+        const prefix = "unix:";
         if (!std.mem.startsWith(u8, address, prefix)) {
             return null;
         }
-        const path = address[prefix.len..];
-        if (path.len == 0) {
-            return null;
+        var parts = std.mem.splitScalar(u8, address[prefix.len..], ',');
+        while (parts.next()) |part| {
+            if (!std.mem.startsWith(u8, part, "path=")) {
+                continue;
+            }
+            const path = part["path=".len..];
+            if (path.len > 0) {
+                return path;
+            }
         }
-        return path;
+        return null;
     }
 
     fn authenticate(self: *Connection) !void {
@@ -195,7 +208,8 @@ pub const Connection = struct {
         if (self.pending.items.len > 0) {
             const item = self.pending.orderedRemove(0);
             try self.held.append(self.allocator, item);
-            return codec.decodeMessage(self.allocator, item.bytes, item.fds);
+            _ = self.decode_arena.reset(.retain_capacity);
+            return codec.decodeMessage(self.decode_arena.allocator(), item.bytes, item.fds);
         }
         return self.readMessage();
     }
@@ -350,7 +364,12 @@ pub const Connection = struct {
                 return message;
             }
             if (message.type == .error_reply) {
-                self.last_error = try self.allocator.dupe(u8, errorText(message));
+                const text = errorText(message);
+                if (self.last_error.len > 0) {
+                    self.allocator.free(self.last_error);
+                    self.last_error = "";
+                }
+                self.last_error = try self.allocator.dupe(u8, text);
                 return error.DbusError;
             }
             return error.NoReply;
@@ -378,7 +397,8 @@ pub const Connection = struct {
         while (true) {
             try self.checkCancelled();
             for (self.pending.items, 0..) |item, index| {
-                const candidate = try codec.decodeMessage(self.allocator, item.bytes, item.fds);
+                _ = self.decode_arena.reset(.retain_capacity);
+                const candidate = try codec.decodeMessage(self.decode_arena.allocator(), item.bytes, item.fds);
                 if (matches(candidate, interface, member, path)) {
                     self.allocator.free(item.bytes);
                     self.allocator.free(item.fds);
@@ -551,10 +571,12 @@ pub const Connection = struct {
 
         // Decode the header once to learn the body alignment, then wait for
         // the whole message before handing any slice to the caller.
+        var header_arena = std.heap.ArenaAllocator.init(self.allocator);
+        defer header_arena.deinit();
         var reader = codec.Reader{
             .bytes = self.available()[0..fields_end],
             .pos = 16,
-            .allocator = self.allocator,
+            .allocator = header_arena.allocator(),
         };
         try reader.pad(8);
         var body_signature: []const u8 = "";
@@ -579,7 +601,12 @@ pub const Connection = struct {
         try self.ensure(total);
 
         const bytes = self.read_buf[self.read_start .. self.read_start + total];
-        const message = try codec.decodeMessage(self.allocator, bytes, self.fds[0..self.fd_len]);
+        _ = self.decode_arena.reset(.retain_capacity);
+        const message = try codec.decodeMessage(
+            self.decode_arena.allocator(),
+            bytes,
+            self.fds[0..self.fd_len],
+        );
         self.read_start += total;
         self.fd_len = 0;
         return message;
@@ -590,6 +617,10 @@ test "a unix session bus address yields its path" {
     try std.testing.expectEqualStrings(
         "/run/user/1000/bus",
         Connection.parseUnixPath("unix:path=/run/user/1000/bus").?,
+    );
+    try std.testing.expectEqualStrings(
+        "/tmp/dbus-abc",
+        Connection.parseUnixPath("unix:path=/tmp/dbus-abc,guid=deadbeef").?,
     );
     try std.testing.expectEqual(null, Connection.parseUnixPath("tcp:host=localhost,port=1234"));
 }
@@ -613,6 +644,7 @@ test "cancel wakes a blocked D-Bus read" {
         .allocator = arena.allocator(),
         .io = io,
         .stream = server,
+        .decode_arena = std.heap.ArenaAllocator.init(arena.allocator()),
     };
     defer connection.deinit();
 

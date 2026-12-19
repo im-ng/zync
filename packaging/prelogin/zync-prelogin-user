@@ -1,0 +1,59 @@
+#!/bin/sh
+# Only the headless/remote GDM user session needs the direct Mutter backend.
+# Local desktop logins continue to use the normal portal-based Zync service.
+sid="${XDG_SESSION_ID:-}"
+if [ -z "$sid" ]; then
+  user="${USER:-$(id -un)}"
+  for candidate in $(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$user" '$3 == u {print $1}'); do
+    info=$(loginctl show-session "$candidate" -p Class -p Type -p State 2>/dev/null)
+    class=$(printf '%s\n' "$info" | sed -n 's/^Class=//p')
+    type=$(printf '%s\n' "$info" | sed -n 's/^Type=//p')
+    state=$(printf '%s\n' "$info" | sed -n 's/^State=//p')
+    if [ "$class" = "user" ] && [ "$type" = "wayland" ] && [ "$state" = "active" ]; then
+      sid="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "$sid" ]; then
+  exit 0
+fi
+remote=$(loginctl show-session "$sid" -p Remote --value 2>/dev/null || true)
+if [ "$remote" != "yes" ]; then
+  exit 0
+fi
+
+child=""
+cleanup() {
+  if [ -n "$child" ]; then
+    kill -TERM "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+  fi
+  exit 0
+}
+trap cleanup INT TERM HUP
+
+session_state() {
+  loginctl show-session "$sid" -p State --value 2>/dev/null || true
+}
+
+while :; do
+  state=$(session_state)
+  if [ "$state" != "active" ]; then
+    exit 0
+  fi
+  /usr/bin/zync prelogin-user &
+  child=$!
+  while kill -0 "$child" 2>/dev/null; do
+    state=$(session_state)
+    if [ "$state" != "active" ]; then
+      kill -TERM "$child" 2>/dev/null || true
+      wait "$child" 2>/dev/null || true
+      exit 0
+    fi
+    sleep 1
+  done
+  wait "$child" 2>/dev/null || true
+  child=""
+  sleep 1
+done

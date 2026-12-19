@@ -541,12 +541,14 @@ pub const Reader = struct {
                     return .{ .structure = slice };
                 }
                 if (slice.len != 2) {
+                    self.allocator.free(slice);
                     return error.InvalidMessage;
                 }
                 // The entry must outlive this frame: a pointer to a local
                 // array literal would dangle as soon as readValue returns.
                 const entry = try self.allocator.create(DictEntry);
                 entry.* = .{ .key = slice[0], .value = slice[1] };
+                self.allocator.free(slice);
                 return .{ .dict = entry[0..1] };
             },
             else => return error.InvalidSignature,
@@ -602,6 +604,7 @@ pub fn decodeMessage(
             .signature = variant.variant.signature,
             .value = variant.variant.value.*,
         });
+        allocator.destroy(@constCast(variant.variant.value));
     }
 
     var body_signature: []const u8 = "";

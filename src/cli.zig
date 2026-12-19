@@ -9,6 +9,9 @@ pub const Command = enum {
     auth_check,
     doctor,
     systemd_unit,
+    prelogin_greeter,
+    prelogin_user,
+    credential_hash,
     help,
     version,
 };
@@ -26,6 +29,7 @@ pub const ParseError = error{
     InvalidPort,
     InvalidBitrate,
     InvalidFps,
+    InvalidSize,
     InvalidGpuMode,
     InvalidVideoMode,
     InsecureHttpNeedsLoopback,
@@ -108,6 +112,18 @@ pub fn parse(
         }
         if (std.mem.eql(u8, arg, "systemd-unit")) {
             result.command = .systemd_unit;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "prelogin-greeter")) {
+            result.command = .prelogin_greeter;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "prelogin-user")) {
+            result.command = .prelogin_user;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "credential-hash")) {
+            result.command = .credential_hash;
             continue;
         }
         if (std.mem.eql(u8, arg, "--insecure-http")) {

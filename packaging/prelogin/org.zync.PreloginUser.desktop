@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Zync Pre-login Remote User Session
+Exec=/usr/libexec/zync-prelogin-user
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

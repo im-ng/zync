@@ -5,6 +5,7 @@ set -e
 # removed. Failure to reach a session bus is normal during early boot or in
 # containers; removal must still succeed.
 if [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; then
+  systemctl stop zync-prelogin.service >/dev/null 2>&1 || true
   for runtime in /run/user/[0-9]*; do
     [ -d "$runtime" ] || continue
     bus="$runtime/bus"

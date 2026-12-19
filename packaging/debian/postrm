@@ -3,9 +3,21 @@ set -e
 
 case "$1" in
   remove|purge|disappear)
+    systemctl disable --now zync-prelogin.service >/dev/null 2>&1 || true
+    pkill -f '/usr/bin/zync prelogin-greeter' >/dev/null 2>&1 || true
+    pkill -f '/usr/bin/zync prelogin-user' >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/multi-user.target.wants/zync-prelogin.service
+    rm -f /etc/zync/prelogin.conf
+    rm -rf /etc/zync/prelogin
+    rmdir /etc/zync >/dev/null 2>&1 || true
     rm -f /etc/systemd/user/graphical-session.target.wants/zync.service
     rm -f /etc/systemd/user/zync.service
     rm -f /usr/lib/systemd/user/graphical-session.target.wants/zync.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl reload dbus.service >/dev/null 2>&1 || true
+    if getent passwd zync-prelogin >/dev/null 2>&1; then
+      userdel zync-prelogin >/dev/null 2>&1 || true
+    fi
 
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
       gtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || true

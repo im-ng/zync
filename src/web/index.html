@@ -4,39 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Zync — Sign in</title>
+  <title>{{PAGE_TITLE}}</title>
   <link rel="icon" href="/zync.png" type="image/png">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body class="login-page">
+<body class="login-page" data-login-mode="{{MODE}}" data-denied="{{DENIED}}">
   <div class="login-glow" aria-hidden="true"></div>
   <main class="login-shell">
     <section class="login-card" aria-labelledby="login-title">
       <div class="brand-mark">
         <img src="/zync.png" alt="" width="72" height="72">
       </div>
+      <div class="login-mode">{{BADGE}}</div>
       <div class="login-heading">
-        <h1 id="login-title">Sign in to Zync</h1>
-        <p class="login-subtitle">Enter your Linux account password to open this desktop in your browser.</p>
+        <h1 id="login-title">{{TITLE}}</h1>
+        <p class="login-subtitle">{{SUBTITLE}}</p>
       </div>
+      {{STEPS}}
       <form class="login-form" method="post" action="/login">
-        <label for="password">Password</label>
+        <label for="password">{{LABEL}}</label>
         <div class="password-field">
-          <input id="password" name="password" type="password" placeholder="Linux account password"
-            autocomplete="current-password" autofocus required>
+          <input id="password" name="password" type="password" placeholder="{{PLACEHOLDER}}"
+            autocomplete="{{AUTOCOMPLETE}}" autofocus required>
           <button class="reveal" type="button" id="reveal" aria-label="Show password" aria-pressed="false">
             <svg class="icon-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.7"/></svg>
           </button>
         </div>
         <button class="primary" type="submit">
-          <span>Connect to desktop</span>
+          <span>{{BUTTON}}</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </button>
       </form>
       <p class="error" id="error" role="alert" hidden></p>
       <div class="login-footer">
         <span class="secure-dot" aria-hidden="true"></span>
-        <span>Local connection over HTTPS. Your password stays on your machine.</span>
+        <span>{{FOOTER}}</span>
       </div>
     </section>
   </main>
@@ -46,7 +48,7 @@
     const errorNode = document.getElementById('error');
     if (code) {
       errorNode.textContent = code === 'denied'
-        ? 'Wrong password. Check it and try again.'
+        ? document.body.dataset.denied
         : 'Could not sign in right now. Try again.';
       errorNode.hidden = false;
       requestAnimationFrame(() => document.getElementById('password').focus());

@@ -25,6 +25,8 @@ pub const Config = struct {
     fps: u8 = 60,
     video: VideoMode = .h264,
     gpu: GpuMode = .cpu,
+    width: u32 = 1920,
+    height: u32 = 1080,
     insecure_http: bool = false,
     debug: bool = false,
 
@@ -32,6 +34,7 @@ pub const Config = struct {
         InvalidPort,
         InvalidBitrate,
         InvalidFps,
+        InvalidSize,
         InsecureHttpNeedsLoopback,
     };
 
@@ -47,6 +50,9 @@ pub const Config = struct {
         }
         if (self.fps == 0 or self.fps > 144) {
             return error.InvalidFps;
+        }
+        if (self.width == 0 or self.height == 0 or self.width > 8192 or self.height > 8192) {
+            return error.InvalidSize;
         }
         if (self.insecure_http and !isLoopback(self.listen)) {
             return error.InsecureHttpNeedsLoopback;
