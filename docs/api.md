@@ -1,65 +1,63 @@
 ---
 title: CLI and API Reference
-description: "Zync CLI and API reference: commands, flags, environment variables, HTTP endpoints, WebSocket messages, video modes, and frame formats."
+description: "Zync commands, flags, environment variables, HTTP endpoints, WebSocket protocol, and frame formats."
 ---
 
 # API
 
-Zync has a command-line surface, not a library API. This page lists the commands, flags, and environment variables that exist today.
-
 ## Commands
 
-| Command                         | Purpose                                                                                                                          | Status |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `zync` or `zync run`            | Start the HTTPS server on port 7731 with the mkcert certificate. Plain HTTP is only for loopback testing with `--insecure-http`. | ✅     |
-| `zync probe [--out FILE]`       | Check the portal, capture one frame, print diagnostics.                                                                          | ✅     |
-| `zync auth check`               | Read a password from stdin and check it with PAM.                                                                                | ✅     |
-| `zync doctor`                   | Check session type, D-Bus, PipeWire, certificate, and port.                                                                      | ✅     |
-| `zync systemd-unit`             | Print the systemd user unit for a local checkout or script install.                                                              | ✅     |
-| `zync --help`, `zync --version` | Help and version.                                                                                                                | ✅     |
+| Command | Purpose |
+| --- | --- |
+| `zync` / `zync run` | Start HTTPS on port `7731` with the mkcert certificate |
+| `zync probe [--out FILE]` | Capture one portal frame as a PPM |
+| `zync auth check` | Check a password from stdin through PAM |
+| `zync doctor` | Check session, D-Bus, PipeWire, certificate, port |
+| `zync systemd-unit` | Print the systemd user unit |
+| `zync --help` / `--version` | Help and version |
+
+Internal commands used by pre-login hooks: `zync prelogin-greeter`, `zync prelogin-user`, and `zync credential-hash`.
 
 ## Flags
 
-| Flag                 | Environment        | Default                       | Meaning                                                                       |
-| -------------------- | ------------------ | ----------------------------- | ----------------------------------------------------------------------------- |
-| `--listen ADDRESS`   | `ZYNC_LISTEN`      | `0.0.0.0`                     | Address to listen on.                                                         |
-| `--port PORT`        | `ZYNC_PORT`        | `7731`                        | Port.                                                                         |
-| `--cert FILE`        | `ZYNC_CERT`        | `~/.config/zync/zync.pem`     | mkcert certificate.                                                           |
-| `--key FILE`         | `ZYNC_KEY`         | `~/.config/zync/zync-key.pem` | mkcert private key.                                                           |
-| `--max-bitrate KBIT` | `ZYNC_MAX_BITRATE` | `12000`                       | Highest video bitrate.                                                        |
-| `--fps N`            | `ZYNC_FPS`         | `60`                          | Target frame rate.                                                            |
-| `--gpu MODE`         | `ZYNC_GPU`         | `cpu`                         | H.264 backend when `--video h264`: `cpu` (default; OpenH264 software encoding), `auto` (direct VA-API then dynamically loaded NVENC, hardware-only), `vaapi`/`nvenc` (direct hardware-only). Never falls back automatically. Ignored for `vp9`/`vp8`/`tiles`. |
-| `--video MODE`       | `ZYNC_VIDEO`       | `h264`                        | Video mode: default `h264` (OpenH264 by default; direct hardware VA-API/NVENC with `--gpu auto`/`vaapi`/`nvenc`), optional `vp9`/`vp8` (libvpx), or experimental `tiles` (requires `libturbojpeg`). |
-| `--insecure-http`    | none               | off                           | Plain HTTP on a loopback address, for development only.                       |
-| `--debug`            | `ZYNC_DEBUG`       | off                           | Print per-second `zync-diag` capture, encoder, and sender diagnostics.        |
+| Flag | Environment | Default | Meaning |
+| --- | --- | --- | --- |
+| `--listen ADDRESS` | `ZYNC_LISTEN` | `0.0.0.0` | Bind address |
+| `--port PORT` | `ZYNC_PORT` | `7731` | HTTPS port |
+| `--cert FILE` | `ZYNC_CERT` | `~/.config/zync/zync.pem` | Certificate |
+| `--key FILE` | `ZYNC_KEY` | `~/.config/zync/zync-key.pem` | Private key |
+| `--max-bitrate KBIT` | `ZYNC_MAX_BITRATE` | `12000` | Bitrate ceiling |
+| `--fps N` | `ZYNC_FPS` | `60` | Target frame rate |
+| `--video MODE` | `ZYNC_VIDEO` | `h264` | `h264`, `vp9`, `vp8`, or `tiles` |
+| `--gpu MODE` | `ZYNC_GPU` | `cpu` | For H.264: `cpu` (OpenH264), `auto`, `vaapi`, `nvenc`; no fallback |
+| `--insecure-http` | — | off | Plain HTTP on loopback only |
+| `--debug` | `ZYNC_DEBUG` | off | Per-second capture/encode/send diagnostics |
 
-The Debian package is built with `scripts/build-deb.sh` and installs the user unit enabled at graphical login. See [Operations](./operations.md#running-at-login).
-
-Flags win over environment variables. Both win over the defaults. Bad values fail at startup.
+Flags win over environment variables. Invalid values fail at startup.
 
 ## Web endpoints
 
-| Path                                 | Purpose                                                                             |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| `/`                                  | Login page.                                                                         |
-| `/viewer`                            | Viewer page with the desktop canvas, FPS badge, and logout button.                  |
-| `/login`                             | POST login using PAM.                                                               |
-| `/logout`                            | POST logout; destroys the session and clears the cookie.                            |
-| `/ws`                                | Authenticated WebSocket: binary video/tile frames, input, keyframe requests, pings. |
-| `/app.js`, `/style.css`, `/zync.png` | Embedded viewer assets.                                                             |
+| Path | Purpose |
+| --- | --- |
+| `/` | Login page; copy and step indicator depend on mode (pre-login passkey, Linux password, or local Linux login) |
+| `/viewer` | Desktop canvas, FPS badge, input capture, logout |
+| `/login` | POST password: pre-login mode verifies the configured passkey hash; otherwise PAM verifies the Linux password |
+| `/logout` | POST logout; clears session and cookie |
+| `/ws` | Authenticated WebSocket for video/tile frames, input, keyframe requests, pings |
+| `/app.js`, `/style.css`, `/zync.png` | Embedded assets |
+
+Pre-login sequence: page 1 uses the **pre-login passkey** from `zync-prelogin-setup`; GDM then prompts for the Linux account password; after login, the Zync page prompts for the **Linux account password** again through PAM, not the pre-login passkey.
 
 ## Frame formats
 
-Binary messages have a 24-byte big-endian header (`type`, `flags`, `format`, `width`, `height`, `pts`, `duration`).
+Binary WebSocket messages start with a 24-byte big-endian header: type, flags, format, width, height, PTS, duration.
 
-- `format = 0`: length-prefixed H.264 NALs for WebCodecs.
-- `format = 1`: zlib-compressed RGBA debug frame.
-- `format = 2`: tile packet (`u32` tile count, then tile x/y/width/height, JPEG length, JPEG bytes).
-- `format = 3`: raw VP9 frame for WebCodecs (`video: "vp9"` in `hello`, codec string `vp09.00.51.08`).
-- `format = 4`: raw VP8 frame for WebCodecs (`video: "vp8"` in `hello`, codec string `vp8`).
+- `format = 0`: length-prefixed H.264 NALs for WebCodecs
+- `format = 1`: zlib-compressed RGBA debug frame
+- `format = 2`: tile packet (tile count, each x/y/w/h, JPEG length, JPEG bytes)
+- `format = 3`: raw VP9 frame for WebCodecs
+- `format = 4`: raw VP8 frame for WebCodecs
 
 ## See also
 
-- [Guide](./guide.md) — setup.
-- [Decisions](./decisions.md) — design rationale and limits.
-- [Operations](./operations.md) — running at login and verification.
+- [Guide](./guide.md) · [Operations](./operations.md) · [Architecture](./architecture.md) · [Experimental](./experimental.md)

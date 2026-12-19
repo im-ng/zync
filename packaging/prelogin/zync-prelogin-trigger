@@ -8,11 +8,12 @@ while true; do
   active_user=0
   local_greeter=0
   for sid in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
-    info=$(loginctl show-session "$sid" -p Class -p Remote -p State 2>/dev/null)
+    info=$(loginctl show-session "$sid" -p Class -p Type -p Remote -p State 2>/dev/null)
     class=$(printf '%s\n' "$info" | sed -n 's/^Class=//p')
+    type=$(printf '%s\n' "$info" | sed -n 's/^Type=//p')
     remote=$(printf '%s\n' "$info" | sed -n 's/^Remote=//p')
     state=$(printf '%s\n' "$info" | sed -n 's/^State=//p')
-    if [ "$class" = "user" ] && [ "$state" = "active" ]; then
+    if [ "$class" = "user" ] && [ "$type" = "wayland" ] && [ "$state" = "active" ]; then
       active_user=1
     fi
     if [ "$class" = "greeter" ] && [ "$remote" != "yes" ]; then

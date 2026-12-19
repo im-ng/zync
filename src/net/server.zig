@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Config = @import("../config.zig").Config;
 const diag = @import("../diag.zig");
+const http = @import("http.zig");
 const session = @import("../auth/session.zig");
 const conn = @import("conn.zig");
 const tls = @import("tls.zig");
@@ -621,6 +622,7 @@ const ConnectionTask = struct {
     fps: u32,
     description: []const u8,
     gate_credential_path: ?[]const u8,
+    login_mode: http.LoginMode,
     transport: conn.Transport,
     thread: std.Thread = undefined,
     done: std.atomic.Value(bool) = .init(false),
@@ -641,6 +643,7 @@ const ConnectionTask = struct {
             self.fps,
             self.description,
             self.gate_credential_path,
+            self.login_mode,
             self.transport,
         );
         self.done.store(true, .release);
@@ -726,6 +729,12 @@ pub fn runDirect(
     );
 }
 
+fn loginMode(backend: Backend, gate_credential_path: ?[]const u8) http.LoginMode {
+    if (gate_credential_path != null) return .prelogin_passkey;
+    if (backend == .mutter) return .after_prelogin;
+    return .local;
+}
+
 fn runMode(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -737,6 +746,7 @@ fn runMode(
     gate_credential_path: ?[]const u8,
     watch_handoff: bool,
 ) !void {
+    const login_mode = loginMode(backend, gate_credential_path);
     diag.set(config.debug);
     var address = try std.Io.net.IpAddress.resolve(io, config.listen, config.port);
     var listener = listenExclusive(io, &address) catch |err| {
@@ -967,6 +977,7 @@ fn runMode(
             .fps = fps,
             .description = description,
             .gate_credential_path = gate_credential_path,
+            .login_mode = login_mode,
             .transport = transport,
         };
         task.thread = std.Thread.spawn(.{}, ConnectionTask.run, .{task}) catch |err| {

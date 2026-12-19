@@ -7,11 +7,17 @@ const EncodedSlot = @import("../video/frame.zig").EncodedSlot;
 const InjectorRegistry = @import("../input/inject.zig").Registry;
 const LiveRegistry = @import("../video/frame.zig").LiveRegistry;
 
-const login_page = @embedFile("../web/index.html");
+const login_template = @embedFile("../web/index.html");
 const viewer_page = @embedFile("../web/viewer.html");
 const app_js = @embedFile("../web/app.js");
 const style_css = @embedFile("../web/style.css");
 const logo_png = @embedFile("../web/zync.png");
+
+pub const LoginMode = enum {
+    local,
+    prelogin_passkey,
+    after_prelogin,
+};
 
 pub const Context = struct {
     allocator: std.mem.Allocator,
@@ -30,6 +36,7 @@ pub const Context = struct {
     /// When set, pre-login mode verifies the login form against this
     /// PBKDF2 credential file instead of PAM.
     gate_credential_path: ?[]const u8 = null,
+    login_mode: LoginMode = .local,
 };
 
 // no-store keeps browsers from running a stale client after a rebuild; the
@@ -59,7 +66,9 @@ pub fn route(context: *Context, request: *std.http.Server.Request) !bool {
     switch (head.method) {
         .GET => {
             if (std.mem.eql(u8, path, "/")) {
-                try request.respond(login_page, .{ .extra_headers = &html_header });
+                const page = try renderLogin(context.allocator, context.login_mode);
+                defer context.allocator.free(page);
+                try request.respond(page, .{ .extra_headers = &html_header });
                 return false;
             }
             if (std.mem.eql(u8, path, "/viewer")) {
@@ -117,6 +126,131 @@ test "target path ignores query strings" {
     try std.testing.expectEqualStrings("/", targetPath("/?error=denied"));
     try std.testing.expectEqualStrings("/viewer", targetPath("/viewer?x=1#top"));
     try std.testing.expectEqualStrings("/style.css", targetPath("/style.css"));
+}
+
+const LoginCopy = struct {
+    page_title: []const u8,
+    badge: []const u8,
+    title: []const u8,
+    subtitle: []const u8,
+    steps: []const u8,
+    label: []const u8,
+    placeholder: []const u8,
+    autocomplete: []const u8,
+    button: []const u8,
+    footer: []const u8,
+    denied: []const u8,
+};
+
+const prelogin_steps =
+    \\<ol class="login-steps" aria-label="Login steps">
+    \\  <li class="current"><span>1</span><div><strong>Pre-login passkey</strong><small>This page, set during Zync setup</small></div></li>
+    \\  <li><span>2</span><div><strong>GDM login</strong><small>Your Linux account password</small></div></li>
+    \\  <li><span>3</span><div><strong>Open Zync</strong><small>Your Linux password again to authorize the browser</small></div></li>
+    \\</ol>
+;
+
+const after_prelogin_steps =
+    \\<ol class="login-steps" aria-label="Login steps">
+    \\  <li class="done"><span>1</span><div><strong>Pre-login passkey</strong><small>Accepted</small></div></li>
+    \\  <li class="done"><span>2</span><div><strong>GDM login</strong><small>Linux login complete</small></div></li>
+    \\  <li class="current"><span>3</span><div><strong>Linux account password</strong><small>This page, not the pre-login passkey</small></div></li>
+    \\</ol>
+;
+
+fn loginCopy(mode: LoginMode) LoginCopy {
+    return switch (mode) {
+        .prelogin_passkey => .{
+            .page_title = "Zync — Pre-login",
+            .badge = "Step 1 of 3 · Pre-login passkey",
+            .title = "Enter pre-login passkey",
+            .subtitle = "Use the pre-login passkey you set with Zync setup. This is not your Linux account password.",
+            .steps = prelogin_steps,
+            .label = "Pre-login passkey",
+            .placeholder = "Pre-login passkey (not Linux password)",
+            .autocomplete = "off",
+            .button = "Open GDM login screen",
+            .footer = "Next: sign in at GDM with your Linux password. Zync then asks for it once more to start sharing.",
+            .denied = "Wrong pre-login passkey. Use the passkey you set during setup, not your Linux password.",
+        },
+        .after_prelogin => .{
+            .page_title = "Zync — Sign in",
+            .badge = "Step 3 of 3 · Linux account password",
+            .title = "Sign in to Zync",
+            .subtitle = "GNOME login succeeded. Enter your Linux account password again to authorize this browser session.",
+            .steps = after_prelogin_steps,
+            .label = "Linux account password",
+            .placeholder = "Linux account password (not pre-login passkey)",
+            .autocomplete = "current-password",
+            .button = "Connect to desktop",
+            .footer = "PAM checks your Linux account password. Do not enter the pre-login passkey here.",
+            .denied = "Wrong Linux account password. Use your Linux account password, not the pre-login passkey.",
+        },
+        .local => .{
+            .page_title = "Zync — Sign in",
+            .badge = "Local desktop login",
+            .title = "Sign in to Zync",
+            .subtitle = "Enter your Linux account password to open this desktop in your browser.",
+            .steps = "",
+            .label = "Linux account password",
+            .placeholder = "Linux account password",
+            .autocomplete = "current-password",
+            .button = "Connect to desktop",
+            .footer = "Local connection over HTTPS. Your password stays on your machine.",
+            .denied = "Wrong Linux account password. Check it and try again.",
+        },
+    };
+}
+
+fn renderLogin(allocator: std.mem.Allocator, mode: LoginMode) ![]u8 {
+    const copy = loginCopy(mode);
+    var page = try allocator.dupe(u8, login_template);
+    errdefer allocator.free(page);
+    const replacements = [_][2][]const u8{
+        .{ "{{MODE}}", @tagName(mode) },
+        .{ "{{PAGE_TITLE}}", copy.page_title },
+        .{ "{{BADGE}}", copy.badge },
+        .{ "{{TITLE}}", copy.title },
+        .{ "{{SUBTITLE}}", copy.subtitle },
+        .{ "{{STEPS}}", copy.steps },
+        .{ "{{LABEL}}", copy.label },
+        .{ "{{PLACEHOLDER}}", copy.placeholder },
+        .{ "{{AUTOCOMPLETE}}", copy.autocomplete },
+        .{ "{{BUTTON}}", copy.button },
+        .{ "{{FOOTER}}", copy.footer },
+        .{ "{{DENIED}}", copy.denied },
+    };
+    for (replacements) |replacement| {
+        const next = try std.mem.replaceOwned(
+            u8,
+            allocator,
+            page,
+            replacement[0],
+            replacement[1],
+        );
+        allocator.free(page);
+        page = next;
+    }
+    return page;
+}
+
+test "prelogin and after-prelogin login pages name the expected secret" {
+    const prelogin_page = try renderLogin(std.testing.allocator, .prelogin_passkey);
+    defer std.testing.allocator.free(prelogin_page);
+    try std.testing.expect(std.mem.indexOf(u8, prelogin_page, "Enter pre-login passkey") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prelogin_page, "not your Linux account password") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prelogin_page, "{{") == null);
+
+    const after_page = try renderLogin(std.testing.allocator, .after_prelogin);
+    defer std.testing.allocator.free(after_page);
+    try std.testing.expect(std.mem.indexOf(u8, after_page, "Linux account password (not pre-login passkey)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after_page, "{{") == null);
+
+    const local_page = try renderLogin(std.testing.allocator, .local);
+    defer std.testing.allocator.free(local_page);
+    try std.testing.expect(std.mem.indexOf(u8, local_page, "Sign in to Zync") != null);
+    try std.testing.expect(std.mem.indexOf(u8, local_page, "Local desktop login") != null);
+    try std.testing.expect(std.mem.indexOf(u8, local_page, "{{") == null);
 }
 
 fn login(context: *Context, request: *std.http.Server.Request) !void {

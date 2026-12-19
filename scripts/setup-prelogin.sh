@@ -16,7 +16,7 @@
 #   --width N              Capture width (default 1920)
 #   --height N             Capture height (default 1080)
 #   --binary FILE          Zync binary to install as /usr/bin/zync
-#   --password-stdin       Read the remote-login gate password from stdin once
+#   --password-stdin       Read the pre-login passkey from stdin once
 #   --uninstall            Remove installed pre-login configuration and service
 set -u
 
@@ -150,7 +150,7 @@ fi
 if [ "$PASSWORD_STDIN" -eq 1 ]; then
   IFS= read -r PASSWORD || true
 else
-  printf 'Remote-login gate password: ' >&2
+  printf 'Pre-login passkey (not your Linux password): ' >&2
   if command -v stty >/dev/null 2>&1; then
     stty -echo
   fi
@@ -159,7 +159,7 @@ else
     stty echo
   fi
   printf '\n' >&2
-  printf 'Repeat password: ' >&2
+  printf 'Repeat pre-login passkey: ' >&2
   if command -v stty >/dev/null 2>&1; then
     stty -echo
   fi
@@ -169,13 +169,13 @@ else
   fi
   printf '\n' >&2
   if [ "$PASSWORD" != "$PASSWORD_CONFIRM" ]; then
-    echo "passwords do not match" >&2
+    echo "pre-login passkeys do not match" >&2
     exit 1
   fi
   unset PASSWORD_CONFIRM
 fi
 if [ -z "$PASSWORD" ]; then
-  echo "password must not be empty" >&2
+  echo "pre-login passkey must not be empty" >&2
   exit 1
 fi
 
@@ -215,7 +215,7 @@ printf '%s' "$PASSWORD" | /usr/bin/zync credential-hash > "$TMP_CRED"
 unset PASSWORD
 if [ ! -s "$TMP_CRED" ]; then
   rm -f "$TMP_CRED"
-  echo "could not hash remote-login password" >&2
+  echo "could not hash pre-login passkey" >&2
   exit 1
 fi
 install -o root -g "$GDM_USER" -m 0640 "$TMP_CRED" /etc/zync/prelogin/credential
@@ -261,5 +261,7 @@ echo "Zync pre-login enabled."
 echo "GDM user: $GDM_USER"
 echo "Listen: $LISTEN:$PORT"
 echo "Capture size: ${WIDTH}x${HEIGHT}"
+echo "Site login: use the pre-login passkey you just set, not your Linux password."
+echo "After GDM login, Zync asks for your Linux account password once more."
 echo "Reconnect/restart the greeter by logging out or rebooting."
 echo "Uninstall with: sudo $0 --uninstall"
