@@ -50,7 +50,8 @@ export default withMermaid(
     // repository files like it are intentional outside the built site.
     ignoreDeadLinks: true,
     head: [
-      ["link", { rel: "icon", href: `${base}favicon.svg`, type: "image/svg+xml" }],
+      ["link", { rel: "icon", href: `${base}zync.png`, type: "image/png" }],
+      ["link", { rel: "apple-touch-icon", href: `${base}zync.png` }],
       ["link", { rel: "stylesheet", href: `${base}fonts/fonts.css` }],
       [
         "meta",
