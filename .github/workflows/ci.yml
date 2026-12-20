@@ -67,6 +67,7 @@ jobs:
       - name: Build documentation
         run: bun run docs:build
         env:
+          DOCS_BASE: ${{ vars.DOCS_BASE }}
           DOCS_URL: ${{ vars.DOCS_URL }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
 

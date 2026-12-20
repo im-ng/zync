@@ -1,12 +1,16 @@
 import { defineConfig } from "vitepress";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { withMermaid } from "vitepress-plugin-mermaid";
 
-// DOCS_BASE wins when hosting under a subpath. Otherwise derive the Pages
-// subpath from GITHUB_REPOSITORY; plain local builds stay at "/".
-const repoBase = process.env.GITHUB_REPOSITORY
-  ? `/${process.env.GITHUB_REPOSITORY.split("/")[1]}/`
-  : null;
-const base = process.env.DOCS_BASE || repoBase || "/";
+// Docs are served from the subdomain root by default. For a legacy GitHub
+// Pages project URL (/<repo>/), set DOCS_BASE to that path explicitly.
+function normalizeBase(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed || trimmed === "/") return "/";
+  return `/${trimmed.replace(/^\/+|\/+$/g, "")}/`;
+}
+const base = normalizeBase(process.env.DOCS_BASE || "/");
 
 // Canonical public origin. Override with DOCS_URL when using a custom domain.
 const siteUrl = (process.env.DOCS_URL || "https://im-ng.github.io/zync/").replace(
@@ -154,6 +158,13 @@ export default withMermaid(
     },
     markdown: {
       theme: { light: "catppuccin-latte", dark: "catppuccin-mocha" },
+    },
+    buildEnd(siteConfig) {
+      // Keep the sitemap URL aligned with DOCS_URL/custom subdomains.
+      writeFileSync(
+        join(siteConfig.outDir, "robots.txt"),
+        `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}sitemap.xml\n`,
+      );
     },
     themeConfig: {
       nav: [

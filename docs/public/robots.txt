@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://im-ng.github.io/zync/sitemap.xml

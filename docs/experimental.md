@@ -66,7 +66,7 @@ Without that rule, control actions fail with the error shown in the hub; start/s
 
 Pre-login shows the GDM login screen in Zync when no user is logged in. It uses GDM's remote-display API and Mutter's direct RemoteDesktop/ScreenCast D-Bus interfaces with a virtual 1920×1080 output, independent of any physical monitor.
 
-Requirements: Debian 13 / GNOME 48 / GDM 48, a source build, an mkcert certificate, and ideally WireGuard. Disable GDM automatic login in `/etc/gdm3/daemon.conf` if you want the greeter after boot.
+Requirements: Debian 13 / GNOME 48 / GDM 48, a source build, an mkcert certificate, and ideally WireGuard. Disable GDM automatic login in `/etc/gdm3/daemon.conf` if you want the greeter after boot. A fresh package install has no TLS keys or pre-login passkey; create the `~/.config/zync` certificate first, then run setup to enable the trigger.
 
 ### Install
 
@@ -79,7 +79,7 @@ sudo apt install ./dist/zync_0.1.0-1_$(dpkg --print-architecture).deb
 sudo zync-prelogin-setup
 ```
 
-Setup asks for a **pre-login passkey** and stores only a PBKDF2-SHA256 hash in `/etc/zync/prelogin/credential`. It is not your Linux account password. Options include `--listen`, `--port`, `--width`, `--height`, `--password-stdin`, and `--uninstall`.
+Setup asks for a **pre-login passkey** and stores only a PBKDF2-SHA256 hash in `/etc/zync/prelogin/credential`. It is not your Linux account password. Options include `--listen`, `--port`, `--width`, `--height`, `--password-stdin`, and `--uninstall`. The `.deb` installs the unit but leaves it disabled; setup creates `/etc/zync/*` and runs `systemctl enable --now zync-prelogin.service`.
 
 ### Login sequence
 
