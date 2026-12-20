@@ -65,6 +65,12 @@ The package installs `/usr/bin/zync`, the tray icon, the systemd user service
 enabled at graphical login, and `/usr/bin/zync-remove`. Remove leftover user
 files with `sudo zync-remove` or `sudo scripts/remove.sh` (`--dry-run` previews).
 
+On a fresh home directory, create the mkcert certificate in `~/.config/zync`
+first (see Quick start); the package does not generate TLS keys, and
+`zync.service` reports `NoCertificate` without `zync.pem` and `zync-key.pem`.
+For pre-login after logout/reboot, run `sudo zync-prelogin-setup` once to create
+the passkey/config and enable the trigger.
+
 ## Optional: pre-login GDM access
 
 The normal setup above serves Zync only after you are logged into GNOME. To

@@ -75,9 +75,14 @@ systemctl --user start zync.service
 ```
 
 The Debian package installs `/usr/bin/zync`, the tray icon, the systemd user
-service, and `/usr/bin/zync-remove`. Remove all remaining user files with
-`sudo zync-remove` (or `sudo scripts/remove.sh`). For source installs, run
-`scripts/install.sh`.
+service, and `/usr/bin/zync-remove`. On a fresh home directory, create the mkcert
+certificate in `~/.config/zync` first (see Quick start); the package does not
+generate TLS keys, and `zync.service` reports `NoCertificate` without `zync.pem`
+and `zync-key.pem`. For pre-login access after logout/reboot, run
+`sudo zync-prelogin-setup` once to create the separate pre-login passkey and
+enable the trigger (see [Experimental](docs/experimental.md#pre-login-access)).
+Remove all remaining user files with `sudo zync-remove` (or
+`sudo scripts/remove.sh`). For source installs, run `scripts/install.sh`.
 
 ## Commands
 
