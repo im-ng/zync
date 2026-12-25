@@ -6,24 +6,9 @@ const live_raw = @import("../video/live_raw.zig");
 const InjectorRegistry = @import("../input/inject.zig").Registry;
 const Live = @import("../video/frame.zig").Live;
 const LiveRegistry = @import("../video/frame.zig").LiveRegistry;
-const Event = @import("../input/inject.zig").Event;
 const keymap = @import("../input/keymap.zig");
 const diag = @import("../diag.zig");
 const timeout = @import("../net/timeout.zig");
-
-/// Browsers report MouseEvent.button as 0=left, 1=middle, 2=right, 3=back,
-/// 4=forward. The portal forwards Linux evdev codes to GNOME, so translate
-/// before injecting; 0/1/2 are not valid evdev buttons.
-fn evdevButton(button: i64) i32 {
-    return switch (button) {
-        0 => 0x110, // BTN_LEFT
-        1 => 0x112, // BTN_MIDDLE
-        2 => 0x111, // BTN_RIGHT
-        3 => 0x113, // BTN_SIDE
-        4 => 0x114, // BTN_EXTRA
-        else => @intCast(button),
-    };
-}
 
 /// A browser connection: one JSON control stream, plus binary frames from
 /// either the live EncodedSlot stream or the built-in test picture. Each
@@ -466,7 +451,7 @@ pub const Session = struct {
             const down = object.get("down") orelse return;
             if (button != .integer or down != .bool) return;
             injector.enqueue(.{ .button = .{
-                .button = evdevButton(button.integer),
+                .button = @intCast(button.integer),
                 .down = down.bool,
             } }) catch return;
         } else if (std.mem.eql(u8, kind.string, "wheel")) {

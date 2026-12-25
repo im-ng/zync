@@ -75,7 +75,7 @@ sudo scripts/setup-prelogin.sh          # from checkout
 # or install the local package, then run the installed setup:
 scripts/build-deb.sh
 sudo scripts/setup-prelogin.sh --uninstall
-sudo apt install ./dist/zync_0.1.0-1_$(dpkg --print-architecture).deb
+sudo apt install ./dist/zync_0.2.0-1_$(dpkg --print-architecture).deb
 sudo zync-prelogin-setup
 ```
 

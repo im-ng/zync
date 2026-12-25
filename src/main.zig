@@ -24,7 +24,7 @@ pub fn main(init: std.process.Init) !void {
 
     switch (parsed.command) {
         .help => try std.Io.File.stdout().writeStreamingAll(init.io, cli.help_text),
-        .version => try std.Io.File.stdout().writeStreamingAll(init.io, "zync 0.1.0\n"),
+        .version => try std.Io.File.stdout().writeStreamingAll(init.io, "zync 0.2.0\n"),
         .run => {
             // Plain HTTP is still limited to loopback by config.validate().
             // The default path now uses HTTPS with the mkcert certificate.
@@ -32,68 +32,106 @@ pub fn main(init: std.process.Init) !void {
             const home = envValue(init.environ_map, "HOME") orelse return error.MissingHome;
             const user = try currentUser(allocator, init.io, init.environ_map);
             const dbus_address = envValue(init.environ_map, "DBUS_SESSION_BUS_ADDRESS");
-            server.run(init.gpa, init.io, parsed.config, user, home, dbus_address) catch |err| {
-                std.debug.print("zync: startup failed: {s}\n", .{@errorName(err)});
-                std.process.exit(1);
-            };
+            if (comptime builtin.os.tag == .macos) {
+                const tray = @import("macos/tray.zig");
+                const use_tray = tray.isBundleLaunch(args.items, init.environ_map);
+                if (use_tray) {
+                    const mac_app = @import("macos/app.zig");
+                    mac_app.run(
+                        init.gpa,
+                        allocator,
+                        init.io,
+                        parsed.config,
+                        user,
+                        home,
+                        dbus_address,
+                    ) catch |err| {
+                        std.debug.print("zync: startup failed: {s}\n", .{@errorName(err)});
+                        std.process.exit(1);
+                    };
+                } else {
+                    server.run(init.gpa, init.io, parsed.config, user, home, dbus_address) catch |err| {
+                        std.debug.print("zync: startup failed: {s}\n", .{@errorName(err)});
+                        std.process.exit(1);
+                    };
+                }
+            } else {
+                server.run(init.gpa, init.io, parsed.config, user, home, dbus_address) catch |err| {
+                    std.debug.print("zync: startup failed: {s}\n", .{@errorName(err)});
+                    std.process.exit(1);
+                };
+            }
         },
         .probe => {
-            if (!linux) {
+            if (linux) {
+                try probe(allocator, init.io, init.environ_map, parsed.probe_out);
+            } else {
                 try notYet(init.io, "probe (Linux only)", 1);
             }
-            try probe(allocator, init.io, init.environ_map, parsed.probe_out);
         },
         .auth_check => {
-            if (!linux) {
-                try notYet(init.io, "auth check (Linux only)", 1);
-            }
             try authCheck(allocator, init.io, init.environ_map);
         },
         .doctor => {
-            const doctor = @import("doctor.zig");
             const home = envValue(init.environ_map, "HOME") orelse "";
-            doctor.run(allocator, init.io, init.environ_map, home);
+            if (linux) {
+                const doctor = @import("doctor.zig");
+                doctor.run(allocator, init.io, init.environ_map, home);
+            } else {
+                const doctor = @import("macos/doctor.zig");
+                doctor.run(allocator, init.io, init.environ_map, home);
+            }
         },
-        .systemd_unit => try std.Io.File.stdout().writeStreamingAll(
-            init.io,
-            @import("doctor.zig").systemd_unit,
-        ),
-        .prelogin_greeter, .prelogin_user => {
-            const prelogin = @import("prelogin/run.zig");
-            const home = envValue(init.environ_map, "HOME") orelse "";
-            const user = try currentUser(allocator, init.io, init.environ_map);
-            const dbus_address = envValue(init.environ_map, "DBUS_SESSION_BUS_ADDRESS");
-            const result = if (parsed.command == .prelogin_greeter)
-                prelogin.runGreeter(
-                    allocator,
-                    init.gpa,
+        .systemd_unit => {
+            if (linux) {
+                try std.Io.File.stdout().writeStreamingAll(
                     init.io,
-                    init.environ_map,
-                    user,
-                    home,
-                    dbus_address,
-                )
-            else
-                prelogin.runUser(
-                    allocator,
-                    init.gpa,
-                    init.io,
-                    init.environ_map,
-                    user,
-                    home,
-                    dbus_address,
+                    @import("doctor.zig").systemd_unit,
                 );
-            result catch |err| {
-                std.debug.print("zync: pre-login server failed: {s}\n", .{@errorName(err)});
-                std.process.exit(1);
-            };
+            } else {
+                try notYet(init.io, "systemd-unit (Linux only)", 1);
+            }
+        },
+        .prelogin_greeter, .prelogin_user => {
+            if (linux) {
+                const prelogin = @import("prelogin/run.zig");
+                const home = envValue(init.environ_map, "HOME") orelse "";
+                const user = try currentUser(allocator, init.io, init.environ_map);
+                const dbus_address = envValue(init.environ_map, "DBUS_SESSION_BUS_ADDRESS");
+                const result = if (parsed.command == .prelogin_greeter)
+                    prelogin.runGreeter(
+                        allocator,
+                        init.gpa,
+                        init.io,
+                        init.environ_map,
+                        user,
+                        home,
+                        dbus_address,
+                    )
+                else
+                    prelogin.runUser(
+                        allocator,
+                        init.gpa,
+                        init.io,
+                        init.environ_map,
+                        user,
+                        home,
+                        dbus_address,
+                    );
+                result catch |err| {
+                    std.debug.print("zync: pre-login server failed: {s}\n", .{@errorName(err)});
+                    std.process.exit(1);
+                };
+            } else {
+                try notYet(init.io, "pre-login (Linux only)", 1);
+            }
         },
         .credential_hash => {
             const credential = @import("auth/credential.zig");
             var buffer: [4096]u8 = undefined;
             const count = try std.Io.File.stdin().readStreaming(init.io, &.{&buffer});
             const password = std.mem.trimEnd(u8, buffer[0..count], "\r\n");
-            const encoded = credential.hash(allocator, password) catch |err| {
+            const encoded = credential.hash(init.io, allocator, password) catch |err| {
                 @memset(buffer[0..count], 0);
                 std.debug.print("zync: credential hash failed: {s}\n", .{@errorName(err)});
                 std.process.exit(2);
@@ -146,7 +184,7 @@ fn currentUser(
         .limited(1 << 20),
     );
     var lines = std.mem.splitScalar(u8, contents, '\n');
-    const wanted = std.os.linux.getuid();
+    const wanted = std.c.getuid();
     while (lines.next()) |line| {
         var fields = std.mem.splitScalar(u8, line, ':');
         const name = fields.next() orelse continue;
@@ -165,13 +203,13 @@ fn authCheck(
     io: std.Io,
     environ: ?*const std.process.Environ.Map,
 ) !void {
-    const pam = @import("auth/pam.zig");
+    const auth = @import("auth/backend.zig");
     var buffer: [4096]u8 = undefined;
     const count = try std.Io.File.stdin().readStreaming(io, &.{&buffer});
     const password = std.mem.trimEnd(u8, buffer[0..count], "\r\n");
 
     const user = try currentUser(allocator, io, environ);
-    const result = pam.check(allocator, user, password) catch |err| switch (err) {
+    const result = auth.check(allocator, io, user, password) catch |err| switch (err) {
         error.EmptyPassword => {
             @memset(buffer[0..count], 0);
             try std.Io.File.stdout().writeStreamingAll(io, "empty password\n");

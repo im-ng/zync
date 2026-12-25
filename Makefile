@@ -11,7 +11,7 @@ test:
 
 # Check the same paths CI checks.
 fmt:
-	zig fmt --check build.zig build.zig.zon src examples
+	zig fmt --check build.zig build-common.zig build-linux.zig build-macos.zig build.zig.zon src examples
 
 # The docs site is built by VitePress through Bun.
 docs:

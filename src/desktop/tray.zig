@@ -102,7 +102,7 @@ fn run(task: *Task, options: Options) void {
     const name = std.fmt.bufPrint(
         &name_buffer,
         "org.kde.StatusNotifierItem-{d}-1",
-        .{std.os.linux.getpid()},
+        .{std.c.getpid()},
     ) catch return;
     const request_result = conn.requestName(name, 0) catch |err| {
         if (!options.stop.load(.acquire) and !task.shouldStop() and err != error.Cancelled) {

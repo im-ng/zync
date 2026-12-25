@@ -43,7 +43,7 @@ jobs:
             libturbojpeg0-dev
 
       - name: Check formatting
-        run: zig fmt --check build.zig build.zig.zon src
+        run: zig fmt --check build.zig build-common.zig build-linux.zig build-macos.zig build.zig.zon src
 
       - name: Library tests
         run: zig build test

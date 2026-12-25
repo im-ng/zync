@@ -1,7 +1,8 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const session = @import("../auth/session.zig");
 const credential = @import("../auth/credential.zig");
-const pam = @import("../auth/pam.zig");
+const auth = @import("../auth/backend.zig");
 const ws = @import("ws.zig");
 const EncodedSlot = @import("../video/frame.zig").EncodedSlot;
 const InjectorRegistry = @import("../input/inject.zig").Registry;
@@ -158,6 +159,23 @@ const after_prelogin_steps =
     \\</ol>
 ;
 
+const local_subtitle = if (builtin.os.tag == .macos)
+    "Enter your macOS account password to open this desktop in your browser."
+else
+    "Enter your Linux account password to open this desktop in your browser.";
+const local_label = if (builtin.os.tag == .macos)
+    "macOS account password"
+else
+    "Linux account password";
+const local_placeholder = if (builtin.os.tag == .macos)
+    "macOS account password"
+else
+    "Linux account password";
+const local_denied = if (builtin.os.tag == .macos)
+    "Wrong macOS account password. Check it and try again."
+else
+    "Wrong Linux account password. Check it and try again.";
+
 fn loginCopy(mode: LoginMode) LoginCopy {
     return switch (mode) {
         .prelogin_passkey => .{
@@ -190,14 +208,14 @@ fn loginCopy(mode: LoginMode) LoginCopy {
             .page_title = "Zync — Sign in",
             .badge = "Local desktop login",
             .title = "Sign in to Zync",
-            .subtitle = "Enter your Linux account password to open this desktop in your browser.",
+            .subtitle = local_subtitle,
             .steps = "",
-            .label = "Linux account password",
-            .placeholder = "Linux account password",
+            .label = local_label,
+            .placeholder = local_placeholder,
             .autocomplete = "current-password",
             .button = "Connect to desktop",
             .footer = "Local connection over HTTPS. Your password stays on your machine.",
-            .denied = "Wrong Linux account password. Check it and try again.",
+            .denied = local_denied,
         },
     };
 }
@@ -272,7 +290,7 @@ fn login(context: *Context, request: *std.http.Server.Request) !void {
         return;
     }
 
-    var result: pam.Result = undefined;
+    var result: auth.Result = undefined;
     if (context.gate_credential_path) |credential_path| {
         const ok = verifyGateCredential(context, credential_path, password) catch {
             @memset(@constCast(password), 0);
@@ -282,12 +300,18 @@ fn login(context: *Context, request: *std.http.Server.Request) !void {
         @memset(@constCast(password), 0);
         result = if (ok) .ok else .denied;
     } else {
-        const pam_result = pam.check(context.allocator, context.user, password) catch {
+        const auth_result = auth.check(
+            context.allocator,
+            context.io,
+            context.user,
+            password,
+        ) catch {
+            @memset(@constCast(password), 0);
             try redirect(request, "/?error=error", &.{});
             return;
         };
         @memset(@constCast(password), 0);
-        result = pam_result;
+        result = auth_result;
     }
 
     switch (result) {

@@ -27,12 +27,20 @@ pub const Registry = struct {
     }
 };
 
-pub const Event = union(enum) {
-    key: struct { code: i32, down: bool },
-    move: struct { x: f64, y: f64 },
-    button: struct { button: i32, down: bool },
-    wheel: struct { axis: u32, steps: i32 },
-};
+pub const Event = @import("events.zig").Event;
+
+/// Browser MouseEvent.button is 0 left, 1 middle, 2 right, 3 back, 4 forward.
+/// Linux RemoteDesktop expects Linux evdev button codes.
+fn evdevButton(button: i32) i32 {
+    return switch (button) {
+        0 => 0x110,
+        1 => 0x112,
+        2 => 0x111,
+        3 => 0x113,
+        4 => 0x114,
+        else => button,
+    };
+}
 
 /// Input events are queued by browser threads and sent by one dedicated
 /// thread, so D-Bus calls never block the video sender.
@@ -41,7 +49,7 @@ pub const Backend = enum {
     mutter,
 };
 
-pub const Injector = struct {
+const LinuxInjector = struct {
     pub const queue_capacity = 256;
 
     allocator: std.mem.Allocator,
@@ -70,7 +78,7 @@ pub const Injector = struct {
         stream: u32,
         width: u32,
         height: u32,
-    ) Injector {
+    ) LinuxInjector {
         return .{
             .allocator = allocator,
             .io = io,
@@ -91,7 +99,7 @@ pub const Injector = struct {
         stream_path: []const u8,
         width: u32,
         height: u32,
-    ) Injector {
+    ) LinuxInjector {
         return .{
             .allocator = allocator,
             .io = io,
@@ -105,12 +113,12 @@ pub const Injector = struct {
         };
     }
 
-    pub fn deinit(self: *Injector) void {
+    pub fn deinit(self: *LinuxInjector) void {
         self.stop.store(true, .release);
         self.changed.broadcast(self.io);
     }
 
-    pub fn enqueue(self: *Injector, event: Event) !void {
+    pub fn enqueue(self: *LinuxInjector, event: Event) !void {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         // Coalesce bursts of pointer motion into the newest pending position.
@@ -136,7 +144,7 @@ pub const Injector = struct {
         self.changed.broadcast(self.io);
     }
 
-    fn pop(self: *Injector) ?Event {
+    fn pop(self: *LinuxInjector) ?Event {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         if (self.count == 0) {
@@ -149,7 +157,7 @@ pub const Injector = struct {
     }
 
     fn notify(
-        self: *Injector,
+        self: *LinuxInjector,
         member: []const u8,
         signature: []const u8,
         body: []const Value,
@@ -179,7 +187,7 @@ pub const Injector = struct {
         };
     }
 
-    pub fn run(self: *Injector) void {
+    pub fn run(self: *LinuxInjector) void {
         const options = [_]Value{
             .{ .array = .{ .element_signature = "{sv}", .items = &.{} } },
         };
@@ -198,7 +206,7 @@ pub const Injector = struct {
         }
     }
 
-    fn waitForWork(self: *Injector) void {
+    fn waitForWork(self: *LinuxInjector) void {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         if (self.count != 0 or self.stop.load(.acquire)) {
@@ -211,7 +219,7 @@ pub const Injector = struct {
         };
     }
 
-    fn dispatch(self: *Injector, event: Event, options: *const [1]Value) void {
+    fn dispatch(self: *LinuxInjector, event: Event, options: *const [1]Value) void {
         switch (event) {
             .key => |value| {
                 if (self.backend == .mutter) {
@@ -251,9 +259,10 @@ pub const Injector = struct {
                 }
             },
             .button => |value| {
+                const button = evdevButton(value.button);
                 if (self.backend == .mutter) {
                     var body = [_]Value{
-                        .{ .int32 = value.button },
+                        .{ .int32 = button },
                         .{ .boolean = value.down },
                     };
                     self.notify("NotifyPointerButton", "ib", &body);
@@ -261,7 +270,7 @@ pub const Injector = struct {
                     var body = [_]Value{
                         .{ .object_path = self.session_path },
                         options[0],
-                        .{ .int32 = value.button },
+                        .{ .int32 = button },
                         .{ .uint32 = if (value.down) 1 else 0 },
                     };
                     self.notify("NotifyPointerButton", "oa{sv}iu", &body);
@@ -287,3 +296,11 @@ pub const Injector = struct {
         }
     }
 };
+
+const builtin = @import("builtin");
+
+/// Select the platform injector while keeping Registry and Event shared.
+pub const Injector = if (builtin.os.tag == .macos)
+    @import("../macos/input.zig").Injector
+else
+    LinuxInjector;

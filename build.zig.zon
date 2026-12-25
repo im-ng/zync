@@ -1,6 +1,6 @@
 .{
     .name = .zync,
-    .version = "0.1.0",
+    .version = "0.2.0",
     // Mandatory bootstrap fix: Zig 0.17 derives this from the project path.
     // `zig build test` prints the exact value to use in its error message.
     .fingerprint = 0x5123baf0985a2857,
@@ -15,6 +15,9 @@
     },
     .paths = .{
         "build.zig",
+        "build-common.zig",
+        "build-linux.zig",
+        "build-macos.zig",
         "build.zig.zon",
         "src",
         "web",

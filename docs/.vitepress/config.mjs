@@ -115,7 +115,7 @@ export default withMermaid(
             description: siteDescription,
             applicationCategory: "UtilitiesApplication",
             operatingSystem: "Linux (GNOME Wayland)",
-            softwareVersion: "0.1.0",
+            softwareVersion: "0.2.0",
             url: siteUrl,
             codeRepository: repoUrl,
             license: "https://www.apache.org/licenses/LICENSE-2.0",
@@ -196,6 +196,13 @@ export default withMermaid(
             { text: "macOS", link: "/macos" },
             { text: "Examples", link: "/examples" },
             { text: "Roadmap", link: "/roadmap" },
+            {
+              text: "Release notes",
+              items: [
+                { text: "v0.2.0 — macOS support", link: "/release-notes/v0.2.0" },
+                { text: "v0.1.0 — Linux", link: "/release-notes/v0.1.0" },
+              ],
+            },
             { text: "Changelog", link: "/changelog" },
           ],
         },

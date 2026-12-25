@@ -199,9 +199,7 @@ pub const Portal = struct {
         // Portal tokens must be plain alphanumeric strings, so use random
         // hex instead of the bus name (which contains a colon and a dot).
         var seed_bytes: [8]u8 = undefined;
-        if (std.os.linux.getrandom(&seed_bytes, seed_bytes.len, 0) != seed_bytes.len) {
-            return error.NoRandom;
-        }
+        self.io.randomSecure(&seed_bytes) catch return error.NoRandom;
         var prng = std.Random.DefaultPrng.init(std.mem.readInt(u64, &seed_bytes, .little));
         var random: [12]u8 = undefined;
         prng.random().bytes(&random);

@@ -1,0 +1,381 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without v (defaults to build.zig.zon)"
+        required: false
+      notes:
+        description: "Release notes text (optional)"
+        required: false
+      draft:
+        description: "Create the GitHub Release as a draft"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      draft: ${{ steps.v.outputs.draft }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Resolve release version
+        id: v
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: |
+          ZON_VERSION=$(sed -n 's/^[[:space:]]*\.version = "\([^"]*\)".*/\1/p' build.zig.zon | head -1)
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            RAW="${INPUT_VERSION:-$ZON_VERSION}"
+            DRAFT="${INPUT_DRAFT:-true}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+            DRAFT="false"
+          fi
+          VERSION="${RAW#v}"
+          if [[ -z "$VERSION" ]]; then
+            echo "::error::Could not determine release version" >&2
+            exit 1
+          fi
+          if [[ "$VERSION" != "$ZON_VERSION" ]]; then
+            echo "::error::Release version ${VERSION} does not match build.zig.zon version ${ZON_VERSION}" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
+          echo "Releasing version ${VERSION} (tag v${VERSION}, draft=${DRAFT})"
+
+  sbom:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Zig 0.17.0
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: "0.17.0"
+
+      - name: Install desktop development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libpam0g-dev libssl-dev \
+            libvpx-dev libopenh264-dev libva-dev \
+            libturbojpeg0-dev
+
+      - name: Generate SBOM
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseFast -Dcpu=baseline
+          ZYNC_BINARY=zig-out/bin/zync ./scripts/gen-sbom.sh
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: zync-sbom
+          path: final-sbom.json
+          if-no-files-found: error
+
+  linux-deb:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Zig 0.17.0
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: "0.17.0"
+
+      - name: Install desktop development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            binutils \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libpam0g-dev libssl-dev \
+            libvpx-dev libopenh264-dev libva-dev \
+            libturbojpeg0-dev
+
+      - name: Build and package Debian package
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          zig build -Doptimize=ReleaseFast -Dcpu=baseline
+          scripts/build-deb.sh --no-build --output dist
+          V="${{ needs.meta.outputs.version }}"
+          DEB="zync_${V}-1_${ARCH}.deb"
+          test -f "dist/${DEB}"
+          (cd dist && sha256sum "$DEB" > "${DEB}.sha256")
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-deb-${{ matrix.arch }}
+          path: |
+            dist/zync_*.deb
+            dist/zync_*.deb.sha256
+          if-no-files-found: error
+
+  macos-dmg:
+    needs: meta
+    runs-on: macos-15
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Zig 0.17.0
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: "0.17.0"
+
+      - name: Install OpenSSL
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install openssl@3 || brew install openssl@4
+
+      - name: Import Apple Developer ID certificate (optional)
+        id: signing
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD || 'zync-ci-temp' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MACOS_CERT_P12:-}" || -z "${MACOS_CERT_PASSWORD:-}" ]]; then
+            echo "No macOS signing certificate secrets; building an ad-hoc DMG for internal testing only (not attached to public releases)."
+            echo "SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "HAS_APPLE_IDENTITY=false" >> "$GITHUB_ENV"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/cert.p12"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode -o "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+          IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application:/ {print $2; exit}')
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::error::No Developer ID Application identity found after importing MACOS_CERT_P12." >&2
+            exit 1
+          fi
+          echo "SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "HAS_APPLE_IDENTITY=true" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Store Apple notarytool profile (optional)
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ "${HAS_APPLE_IDENTITY:-false}" != "true" ]]; then
+            echo "Skipping notarization: no Developer ID identity."
+            echo "NOTARY_PROFILE=" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [[ -z "${APPLE_ID:-}" || -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_APP_PASSWORD:-}" ]]; then
+            echo "::error::MACOS_CERT_P12 is configured but APPLE_ID, APPLE_TEAM_ID, or APPLE_APP_PASSWORD notarization secrets are missing." >&2
+            exit 1
+          fi
+          xcrun notarytool store-credentials zync-ci \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD"
+          echo "NOTARY_PROFILE=zync-ci" >> "$GITHUB_ENV"
+
+      - name: Build and package macOS DMG
+        run: |
+          set -euo pipefail
+          ARGS=(--identity "${SIGNING_IDENTITY:--}")
+          if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+            ARGS+=(--notary-profile "$NOTARY_PROFILE")
+          fi
+          ./scripts/build-macos-dmg.sh "${ARGS[@]}"
+
+      - name: macOS release smoke gate
+        run: |
+          set -euo pipefail
+          V="${{ needs.meta.outputs.version }}"
+          DMG="dist/Zync-${V}.dmg"
+          test -f "$DMG"
+          test -f "${DMG}.sha256"
+          MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/zync-mount.XXXXXX")"
+          trap 'hdiutil detach "$MOUNT" >/dev/null 2>&1 || true; rm -rf "$MOUNT"' EXIT
+          hdiutil attach "$DMG" -nobrowse -mountpoint "$MOUNT" >/dev/null
+          APP="$MOUNT/Zync.app"
+          "$APP/Contents/MacOS/zync" --version | grep -Fx "zync ${V}"
+          codesign --verify --deep --strict --verbose=1 "$APP"
+          if ! otool -L "$APP/Contents/MacOS/zync" | grep -Eq '(/opt/homebrew/|/usr/local/)'; then
+            echo "Bundled zync has no external Homebrew library paths."
+          else
+            echo "::error::Bundled zync still references Homebrew libraries." >&2
+            otool -L "$APP/Contents/MacOS/zync" >&2
+            exit 1
+          fi
+          if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+            xcrun stapler validate "$DMG"
+          fi
+          echo "macOS release smoke gate passed."
+
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-dmg
+          path: |
+            dist/Zync-*.dmg
+            dist/Zync-*.dmg.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: [meta, sbom, linux-deb, macos-dmg]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download SBOM
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: zync-sbom
+          path: release-assets
+
+      - name: Download Debian packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: linux-deb-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Download macOS DMG
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: macos-dmg
+          path: release-assets
+
+      - name: Prepare installer and checksums
+        env:
+          MACOS_SIGNED: ${{ needs.macos-dmg.outputs.signed }}
+        run: |
+          set -euo pipefail
+          cp docs/public/install.sh release-assets/install.sh
+          chmod 0755 release-assets/install.sh
+          if [[ "$MACOS_SIGNED" != "true" ]]; then
+            echo "::notice::macOS DMG is ad-hoc signed; keeping it as a workflow artifact only, not attaching it to the public release until Apple Developer signing/notarization is configured."
+            rm -f release-assets/Zync-*.dmg release-assets/Zync-*.dmg.sha256
+          fi
+          (
+            cd release-assets
+            for f in zync_*.deb install.sh final-sbom.json; do
+              [ -f "$f" ] || { echo "::error::missing release asset: $f" >&2; exit 1; }
+              sha256sum "$f" > "${f}.sha256"
+            done
+            if [[ "$MACOS_SIGNED" == "true" ]]; then
+              for f in Zync-*.dmg; do
+                [ -f "$f" ] || { echo "::error::missing signed macOS DMG" >&2; exit 1; }
+                sha256sum "$f" > "${f}.sha256"
+              done
+            fi
+            sha256sum zync_*.deb install.sh final-sbom.json > SHA256SUMS.txt
+            if [[ "$MACOS_SIGNED" == "true" ]]; then
+              sha256sum Zync-*.dmg >> SHA256SUMS.txt
+            fi
+          )
+          ls -la release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES_INPUT: ${{ inputs.notes }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          DRAFT: ${{ needs.meta.outputs.draft }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${NOTES_INPUT:-}" ]]; then
+            printf '%s' "$NOTES_INPUT" > release-notes.txt
+            NOTES_MODE=file
+          elif [[ -f "docs/release-notes/v${VERSION}.md" ]]; then
+            cp "docs/release-notes/v${VERSION}.md" release-notes.txt
+            NOTES_MODE=file
+          else
+            NOTES_MODE=generate
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+            if [[ "$IS_DRAFT" != "true" ]]; then
+              echo "::error::Refusing to overwrite assets on published release $TAG" >&2
+              exit 1
+            fi
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            ARGS=(--title "Zync ${TAG}" --target "$GITHUB_SHA")
+            if [[ "$NOTES_MODE" == "file" ]]; then
+              ARGS+=(--notes-file release-notes.txt)
+            else
+              ARGS+=(--generate-notes)
+            fi
+            if [[ "$DRAFT" == "true" ]]; then
+              ARGS+=(--draft)
+            else
+              ARGS+=(--latest)
+            fi
+            gh release create "$TAG" release-assets/* "${ARGS[@]}"
+          fi
+
+      - name: Attest Linux build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-assets/zync_*.deb
+            release-assets/install.sh
+            release-assets/final-sbom.json
+
+      - name: Attest macOS DMG provenance
+        if: needs.macos-dmg.outputs.signed == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-assets/Zync-*.dmg

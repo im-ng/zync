@@ -142,7 +142,7 @@ pub const Connection = struct {
         // advance past unsupported auth mechanisms. Both are required by the
         // D-Bus spec and by dbus-daemon.
         var decimal: [16]u8 = undefined;
-        const uid_text = try std.fmt.bufPrint(&decimal, "{d}", .{std.os.linux.getuid()});
+        const uid_text = try std.fmt.bufPrint(&decimal, "{d}", .{std.c.getuid()});
         var hex: [32]u8 = undefined;
         const charset = "0123456789abcdef";
         for (uid_text, 0..) |byte, i| {
