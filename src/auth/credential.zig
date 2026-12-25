@@ -26,12 +26,10 @@ fn decodeHex(input: []const u8, output: []u8) ![]u8 {
 }
 
 /// Format: pbkdf2-sha256$<iterations>$<salt-hex>$<hash-hex>
-pub fn hash(allocator: std.mem.Allocator, password: []const u8) ![]u8 {
+pub fn hash(io: std.Io, allocator: std.mem.Allocator, password: []const u8) ![]u8 {
     if (password.len == 0) return error.EmptyPassword;
     var salt: [salt_len]u8 = undefined;
-    if (std.os.linux.getrandom(&salt, salt.len, 0) != salt.len) {
-        return error.NoRandom;
-    }
+    io.randomSecure(&salt) catch return error.NoRandom;
     var derived: [hash_len]u8 = undefined;
     try std.crypto.pwhash.pbkdf2(
         &derived,
@@ -85,7 +83,7 @@ test "credential hash verifies only the original password" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const encoded = try hash(allocator, "correct horse battery staple");
+    const encoded = try hash(std.testing.io, allocator, "correct horse battery staple");
     try std.testing.expect(try verify(encoded, "correct horse battery staple"));
     try std.testing.expect(!try verify(encoded, "wrong password"));
     try std.testing.expect(!try verify(encoded, ""));

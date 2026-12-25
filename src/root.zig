@@ -28,12 +28,9 @@ pub const hub_control = @import("hub/control.zig");
 pub const credential = @import("auth/credential.zig");
 
 test {
+    const builtin = @import("builtin");
     _ = cli;
     _ = diag;
-    _ = dbus_codec;
-    _ = dbus;
-    _ = portal;
-    _ = tray;
     _ = session;
     _ = test_picture;
     _ = ws;
@@ -49,8 +46,19 @@ test {
     _ = vencoder;
     _ = keymap;
     _ = inject;
-    _ = doctor;
     _ = live_raw;
     _ = hub_control;
     _ = credential;
+    if (builtin.os.tag == .linux) {
+        _ = dbus_codec;
+        _ = dbus;
+        _ = portal;
+        _ = tray;
+        _ = doctor;
+        _ = @import("auth/pam.zig");
+    } else {
+        _ = @import("auth/opendirectory.zig");
+        _ = @import("macos/backend.zig");
+        _ = @import("macos/app.zig");
+    }
 }

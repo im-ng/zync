@@ -1,11 +1,13 @@
 ---
 title: Architecture
-description: "How Zync works: portals, PipeWire, fixed buffers, encoder threads, WebSocket streaming, and input injection."
+description: "How Zync works: Linux portals/PipeWire and macOS ScreenCaptureKit/VideoToolbox pipelines, fixed buffers, encoder threads, WebSocket streaming, and input injection."
 ---
 
 # Architecture
 
-Zync runs inside a logged-in GNOME session, captures through GNOME portals and PipeWire, encodes video, and streams it to a browser over HTTPS. The experimental pre-login path uses Mutter's direct RemoteDesktop/ScreenCast APIs instead of user portals.
+On Linux, Zync runs inside a logged-in GNOME session, captures through GNOME portals and PipeWire, encodes video, and streams it to a browser over HTTPS. The experimental pre-login path uses Mutter's direct RemoteDesktop/ScreenCast APIs instead of user portals.
+
+On macOS, the shared server selects `src/macos/backend.zig`: ScreenCaptureKit feeds the same `Slot`, asynchronous VideoToolbox callbacks encode into the same `EncodedSlot`, CGEvent injects input, and OpenDirectory verifies the local account password. Transport, WebSocket framing, browser assets, and the WebCodecs client are shared.
 
 ```mermaid
 flowchart LR
@@ -26,7 +28,7 @@ flowchart LR
 | Per browser | TLS/WebSocket I/O and frame sender |
 | Capture | PipeWire stream loop and frame publishing |
 | Encoder | Colour conversion + H.264/VP8/VP9 or JPEG tile encoding |
-| Injector | Ordered D-Bus input delivery |
+| Injector | Ordered input delivery: D-Bus on Linux, CGEvent on macOS |
 | Tray | StatusNotifierItem, menu, startup notification |
 | Handoff | Greeter-only watcher that logs out the old greeter after GDM handoff |
 
@@ -59,10 +61,12 @@ flowchart LR
 | `src/main.zig`, `cli.zig`, `config.zig` | Entry point, flags/env, defaults/validation |
 | `src/net/` | TLS, HTTP, WebSocket, connection lifecycle |
 | `src/auth/` | PAM, PBKDF2 pre-login credential, session cookies |
-| `src/desktop/` | D-Bus codec/client, portal, restore token, Mutter direct backend, handoff, PipeWire wrapper, tray |
+| `src/desktop/` | D-Bus codec/client, portal, restore token, Mutter direct backend, handoff, PipeWire wrapper, tray; `backend.zig` selects Linux or macOS |
+| `src/auth/` | PAM/OpenDirectory backend (`backend.zig`), PBKDF2 pre-login credential, session cookies |
+| `src/macos/` | macOS spike, keymap, doctor, and ScreenCaptureKit/VideoToolbox/CGEvent/OpenDirectory Zig wrappers |
 | `src/video/` | Frame slots, conversion, OpenH264/VA-API/NVENC/libvpx/tile wrappers, pacing |
 | `src/input/` | Keymap, injector ring, portal/direct input |
-| `src/c/` | PipeWire capture, OpenH264 C++ shim, direct VA-API/NVENC shims |
+| `src/c/` | PipeWire capture, OpenH264 C++ shim, direct VA-API/NVENC shims; `src/c/macos/` Objective-C shims |
 | `src/web/` | Mode-aware login page, viewer, CSS, browser client |
 | `packaging/`, `scripts/` | systemd units, pre-login hooks/setup, Debian package, install/remove helpers, docs sync |
 

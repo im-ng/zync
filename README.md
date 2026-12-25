@@ -8,13 +8,18 @@
 
 <p align="center">
   <a href="https://github.com/im-ng/zync/actions/workflows/ci.yml"><img src="https://github.com/im-ng/zync/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Linux-supported-brightgreen" alt="Linux supported"></a>
+  <a href="docs/macos.md"><img src="https://img.shields.io/badge/macOS-experimental-orange" alt="macOS experimental backend"></a>
+  <a href="https://securityscorecards.dev/viewer/?uri=github.com/im-ng/zync"><img src="https://api.securityscorecards.dev/projects/github.com/im-ng/zync/badge" alt="OpenSSF Scorecard"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 
-Zync streams a logged-in GNOME Wayland desktop to any browser on your LAN over
-HTTPS. One small Zig binary captures through GNOME portals and PipeWire, encodes
-H.264 with OpenH264 by default, decodes in the tab with WebCodecs, and sends
-keyboard and mouse input back. There is nothing to install on the client.
+Zync streams a logged-in desktop to any browser on your LAN over HTTPS. The
+primary target is GNOME Wayland on Linux; an experimental native macOS backend
+uses ScreenCaptureKit, VideoToolbox, CGEvent, and OpenDirectory. On Linux one
+small Zig binary captures through GNOME portals and PipeWire, encodes H.264
+with OpenH264 by default, decodes in the tab with WebCodecs, and sends keyboard
+and mouse input back. There is nothing to install on the client.
 
 ![Zync streaming a GNOME Wayland desktop to a browser tab](./docs/resources/screenshot-1.png)
 
@@ -25,7 +30,14 @@ keyboard and mouse input back. There is nothing to install on the client.
 - **Input:** keyboard, pointer, buttons, wheel, and a `Ctrl+Alt+Shift` input-release shortcut.
 - **Security:** HTTPS on port `7731` with mkcert and PAM login. Plain HTTP is loopback-only for development.
 - **Desktop integration:** tray icon, startup notification, systemd user service, and Debian package.
-- **Experimental:** `zync-hub` control panel, WireGuard setup, and GDM pre-login access ([Experimental](docs/experimental.md)).
+- **Experimental:** native macOS backend (ScreenCaptureKit capture, asynchronous VideoToolbox H.264, CGEvent input, OpenDirectory login; requires macOS permissions), `zync-hub` control panel, WireGuard setup, and GDM pre-login access ([Experimental](docs/experimental.md), [macOS](docs/macos.md)).
+- **macOS DMG (local testing only):** `scripts/build-macos-dmg.sh` builds an ad-hoc `Zync.app`/`dist/Zync-<version>.dmg` for local testing; official macOS distribution is deferred until Apple Developer Program signing/notarization is available.
+
+## Release and distribution status
+
+- **Linux 0.1.0** is the current public release line: Debian `.deb` packages (amd64/arm64), `install.sh`, SBOM, checksums, and attestations.
+- **macOS 0.2.0 is not officially distributed yet.** The native backend is experimental and remains source-build first. We will not claim or own official macOS binary distribution until an Apple Developer Program account provides Developer ID signing and notarization. Any ad-hoc DMG is for local testing only; the release workflow keeps unsigned/ad-hoc DMGs as workflow artifacts and attaches a DMG to public GitHub Releases only when Apple signing and notarization secrets are configured.
+- **What comes next:** signed/notarized macOS `Zync.app` DMG, launchd Login Item, and permission/certificate onboarding once the Apple Developer account is available.
 
 ## Video modes
 
@@ -60,6 +72,29 @@ Run Zync inside the logged-in GNOME session (not root or SSH), approve the
 GNOME sharing dialog once, then open `https://<LAN-IP>:7731` and sign in with
 your Linux account password.
 
+### macOS (experimental)
+
+Requires macOS 14+, Xcode Command Line Tools, Zig 0.17.0, OpenSSL 3/4
+(`brew install openssl@3` or `openssl@4`), and `mkcert`. Build and check
+permissions:
+
+```bash
+zig build -Doptimize=ReleaseSafe
+./zig-out/bin/zync doctor
+./zig-out/bin/zync --listen 127.0.0.1 --port 7789 --insecure-http
+```
+
+Open `http://127.0.0.1:7789/` and sign in with your macOS account password.
+Screen Recording and input-control permission are required: on macOS 27.3+
+input is granted under **Privacy & Security → System & App Protection
+Override** (Override System Protections); earlier versions use Accessibility.
+Use the mkcert certificate flow above for LAN HTTPS. The experimental backend
+always uses VideoToolbox H.264. The app bundle runs as a menu-bar item
+(Open/Copy URL/Quit) and can be built locally with
+`./scripts/build-macos-dmg.sh`; it is ad-hoc signed and **not an official
+distribution**. launchd and onboarding are not implemented yet. See
+[macOS](docs/macos.md).
+
 ## Install as a package
 
 ```bash
@@ -70,7 +105,7 @@ Or build and install locally:
 
 ```bash
 scripts/build-deb.sh
-sudo apt install "./dist/zync_0.1.0-1_$(dpkg --print-architecture).deb"
+sudo apt install "./dist/zync_0.2.0-1_$(dpkg --print-architecture).deb"
 systemctl --user start zync.service
 ```
 
@@ -90,17 +125,21 @@ Remove all remaining user files with `sudo zync-remove` (or
 | --- | --- |
 | `zync` | Start the HTTPS server on port `7731`. |
 | `zync probe [--out FILE]` | Capture one portal frame as a PPM. |
-| `zync auth check` | Check a password through PAM. |
-| `zync doctor` | Check session, D-Bus, PipeWire, certificate, and port. |
-| `zync systemd-unit` | Print the systemd user unit. |
+| `zync auth check` | Check a password through PAM (Linux) or OpenDirectory (macOS). |
+| `zync doctor` | Check platform permissions/services, certificate, and port. |
+| `zync systemd-unit` | Print the Linux systemd user unit. |
 | `zync --help` / `--version` | Help and version. |
+
+`probe`, `systemd-unit`, and `prelogin-*` are Linux-only. `zync-spike` on macOS
+keeps the focused ScreenCaptureKit/VideoToolbox/CGEvent/OpenDirectory test
+commands.
 
 See [API](docs/api.md) for flags, environment variables, and endpoints.
 
 ## Development
 
 ```bash
-zig fmt --check build.zig build.zig.zon src
+zig fmt --check build.zig build-common.zig build-linux.zig build-macos.zig build.zig.zon src
 zig build
 zig build test
 zig build test -Doptimize=ReleaseSafe
@@ -118,7 +157,8 @@ bun install --frozen-lockfile && bun run docs:build
 - [Limitations](docs/limitations.md) — gaps and video library licenses
 - [Roadmap](docs/roadmap.md) — status and next steps
 - [Testing on VMs](docs/testing-vms.md) — QEMU matrix and distro blockers
-- [macOS](docs/macos.md) — browser client and native server plan
+- [macOS](docs/macos.md) — browser client and experimental native server backend
+- [Release notes](docs/release-notes/index.md) — v0.2.0 macOS and v0.1.0 Linux
 - [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md)
 
 ## Security and license
@@ -129,7 +169,9 @@ See [Limitations](docs/limitations.md) for the full scope.
 
 Zync's source is Apache-2.0 (see [LICENSE](LICENSE)). It links only permissive
 or system runtime libraries: OpenH264 (BSD-2), libvpx/libturbojpeg (BSD-3),
-libva/libdrm (MIT), OpenSSL (Apache-2.0), PipeWire, PAM, and glibc. NVENC loads
-the NVIDIA driver at runtime using a vendored MIT header. x264 and FFmpeg have
-been removed. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
+libva/libdrm (MIT), OpenSSL (Apache-2.0), PipeWire, PAM, glibc, and macOS system
+frameworks (ScreenCaptureKit, VideoToolbox, CoreMedia, CoreVideo, CoreGraphics,
+ApplicationServices, OpenDirectory). NVENC loads the NVIDIA driver at runtime
+using a vendored MIT header. x264 and FFmpeg have been removed. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
 [docs/licenses.md](docs/licenses.md) for details.

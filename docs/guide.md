@@ -1,6 +1,6 @@
 ---
 title: Guide
-description: "Build, install, and run Zync on a GNOME Wayland desktop over HTTPS."
+description: "Build, install, and run Zync on a GNOME Wayland desktop or the experimental native macOS backend."
 ---
 
 # Guide
@@ -49,6 +49,34 @@ approve the GNOME sharing dialog the first time. The restore token is saved in
 > Plain HTTP (`--insecure-http`) is only for loopback development. Do not use it
 > on a LAN address.
 
+## macOS (experimental)
+
+Requirements: macOS 14+, Xcode Command Line Tools, Zig 0.17.0, OpenSSL 3/4
+(`brew install openssl@3` or `openssl@4`), and `mkcert`. The backend uses
+ScreenCaptureKit capture, asynchronous VideoToolbox H.264, CGEvent input, and
+OpenDirectory login.
+
+```bash
+zig build -Doptimize=ReleaseSafe
+./zig-out/bin/zync doctor
+# HTTPS with a mkcert certificate in ~/.config/zync, or loopback HTTP:
+./zig-out/bin/zync --listen 127.0.0.1 --port 7789 --insecure-http
+```
+
+Open `http://127.0.0.1:7789/` (or `https://<LAN-IP>:7731/`) and sign in with
+your macOS account password. Grant Screen Recording and input-control
+permission: on macOS 27.3+ open **Privacy & Security → System & App Protection
+Override**, add the app running Zync, and choose **Override System
+Protections**; earlier versions use Accessibility. If Screen Recording is
+missing, Zync logs the error and serves the test picture. Build an app bundle
+and DMG with `./scripts/build-macos-dmg.sh`; the release workflow publishes
+`Zync-<version>.dmg` as a workflow artifact; the DMG is attached to public
+releases only when Apple Developer ID signing/notarization secrets are
+configured. We do not own or ship official macOS binary distribution until an
+Apple Developer Program account is available. The app bundle runs as a
+menu-bar app with Open/Copy URL/Quit items (no Dock bounce); there is no signed
+app onboarding or launchd agent yet. See [macOS](./macos.md).
+
 ## Install a package
 
 ```bash
@@ -57,7 +85,7 @@ curl -fsSL https://im-ng.github.io/zync/install.sh | sh
 
 # Or build and install the local .deb
 scripts/build-deb.sh
-sudo apt install "./dist/zync_0.1.0-1_$(dpkg --print-architecture).deb"
+sudo apt install "./dist/zync_0.2.0-1_$(dpkg --print-architecture).deb"
 systemctl --user start zync.service
 ```
 
@@ -104,6 +132,9 @@ for WireGuard, options, and limits.
 | `--gpu vaapi` / `--gpu nvenc` | Force one direct hardware backend |
 | `--video vp9` / `--video vp8` | Optional libvpx CPU codecs; VP8 uses less memory than VP9 |
 | `--video tiles` | Experimental changed JPEG tiles; needs `libturbojpeg` at build time |
+
+The Linux options above do not apply to the experimental macOS backend yet;
+macOS always uses VideoToolbox H.264.
 
 No automatic fallback occurs between encoders. The startup log identifies the
 active backend (`cpu (openh264)`, `vaapi (gpu)`, `nvenc (gpu)`, `vp9 (libvpx)`,

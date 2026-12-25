@@ -18,7 +18,7 @@ fn ownSessionPath(
         .interface = "org.freedesktop.login1.Manager",
         .member = "GetSessionByPID",
         .body_signature = "u",
-        .body = &.{.{ .uint32 = @intCast(std.os.linux.getpid()) }},
+        .body = &.{.{ .uint32 = @intCast(std.c.getpid()) }},
     });
     if (reply.body.len != 1 or reply.body[0] != .object_path) {
         return error.UnexpectedReply;
@@ -137,7 +137,7 @@ pub fn watch(
         .interface = "org.freedesktop.login1.Manager",
         .member = "GetSessionByPID",
         .body_signature = "u",
-        .body = &.{.{ .uint32 = @intCast(std.os.linux.getpid()) }},
+        .body = &.{.{ .uint32 = @intCast(std.c.getpid()) }},
     }) catch |err| {
         std.debug.print("zync: handoff monitor GetSessionByPID failed: {s} ({s})\n", .{
             @errorName(err),
@@ -253,7 +253,7 @@ pub fn watch(
                 // Make sure the port is released even if the session manager
                 // is slow to stop this process.
                 std.Io.sleep(io, std.Io.Duration.fromMilliseconds(1000), .awake) catch {};
-                _ = std.posix.kill(std.os.linux.getpid(), std.posix.SIG.TERM) catch {};
+                _ = std.posix.kill(std.c.getpid(), std.posix.SIG.TERM) catch {};
                 return;
             }
         }

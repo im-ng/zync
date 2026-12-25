@@ -39,9 +39,9 @@ Flags win over environment variables. Invalid values fail at startup.
 
 | Path | Purpose |
 | --- | --- |
-| `/` | Login page; copy and step indicator depend on mode (pre-login passkey, Linux password, or local Linux login) |
+| `/` | Login page; copy and step indicator depend on mode (pre-login passkey, Linux password, local Linux login, or macOS account login) |
 | `/viewer` | Desktop canvas, FPS badge, input capture, logout |
-| `/login` | POST password: pre-login mode verifies the configured passkey hash; otherwise PAM verifies the Linux password |
+| `/login` | POST password: pre-login mode verifies the configured passkey hash; otherwise PAM (Linux) or OpenDirectory (macOS) verifies the account password |
 | `/logout` | POST logout; clears session and cookie |
 | `/ws` | Authenticated WebSocket for video/tile frames, input, keyframe requests, pings |
 | `/app.js`, `/style.css`, `/zync.png` | Embedded assets |

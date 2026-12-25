@@ -11,6 +11,7 @@ Current behavior lives in the [Zync Documentation](./start.md).
 
 - Default: OpenH264 CPU H.264 (`--video h264 --gpu cpu`); hardware H.264 is opt-in (`--gpu auto`, `vaapi`, `nvenc`) with no fallback. Optional VP8/VP9 and experimental JPEG tiles. x264 and FFmpeg are removed.
 - Capture: GNOME ScreenCast + RemoteDesktop portals and PipeWire; GNOME 48.7 benefits from the optional Mutter frame-limiter backport. Experimental GDM pre-login uses the direct Mutter backend with a virtual 1920×1080 output.
+- Experimental macOS backend on `macos-support`: ScreenCaptureKit capture, asynchronous VideoToolbox H.264, CGEvent input, OpenDirectory login, OpenSSL TLS, and a menu-bar app item. Official macOS binary distribution waits for an Apple Developer Program account for Developer ID signing/notarization; launchd and onboarding remain future work.
 - Service: systemd user unit at graphical login, tray icon, startup notification, Debian package, and `zync-remove`.
 - Memory: fixed buffers and bounded queues, ~40 MiB fixed at 1080p plus ~30–50 MiB encoder; paused and released when no viewer is connected.
 - Hardening: exclusive port bind, 32 connection/session cap, TLS/idle timeouts, joinable threads, cancellable portal waits, clean shutdown.
@@ -35,4 +36,4 @@ Current behavior lives in the [Zync Documentation](./start.md).
 
 ## Deferred
 
-WebRTC, adaptive bitrate, metadata cursor overlay, resume after portal close, audio, clipboard, multi-monitor, EIS/touch, KMS/DRM capture, cross-distro packaging beyond Debian/Ubuntu, RPM/Flatpak/AppImage, macOS server, GPG signing, and H.264 patent-licensing strategy. Lock screen remains unavailable; GDM login screen is experimental on Debian 13 / GNOME 48.
+WebRTC, adaptive bitrate, metadata cursor overlay, resume after portal close, audio, clipboard, multi-monitor, EIS/touch, KMS/DRM capture, cross-distro packaging beyond Debian/Ubuntu, RPM/Flatpak/AppImage, official macOS binary distribution (Developer ID signing/notarization, launchd, onboarding; deferred until an Apple Developer Program account is available), GPG signing, and H.264 patent-licensing strategy. Lock screen remains unavailable; GDM login screen is experimental on Debian 13 / GNOME 48.

@@ -2,6 +2,15 @@
 
 > User-facing documentation lives in [`docs/`](docs/README.md) (published as Zync Docs). When this file and `docs/` disagree, trust `docs/`.
 
+## 2026 — Experimental native macOS backend
+
+- Added a compile-time platform seam: shared core stays portable, Linux portal/Mutter/PipeWire/tray code lives in `src/desktop/linux.zig`, and macOS uses `src/macos/backend.zig`; auth selects PAM or OpenDirectory in `src/auth/backend.zig`.
+- macOS server now builds and runs with OpenSSL TLS, OpenDirectory login, ScreenCaptureKit capture, asynchronous VideoToolbox H.264 (keyframe priming, up to three frames in flight, pause/resume on viewer changes), CGEvent keyboard/pointer/button/scroll input with modifier tracking, and a macOS permission doctor. Missing Screen Recording falls back to the test picture.
+- Replaced shared `std.os.linux` uses with `std.Io.randomSecure` and libc uid/pid; added a macOS CI job, native backend test, and updated README, guide, architecture, decisions, limitations, roadmap, and macOS docs. Signed app packaging, launchd, and macOS onboarding remain future work.
+- Added `scripts/build-macos-dmg.sh` to build a `Zync.app` bundle (OpenSSL dylibs bundled and rewritten to `@rpath`, ad-hoc or Developer ID signing, optional notarization) plus `Zync-<version>.dmg` and checksum. Added `.github/workflows/release.yml` to build Linux `.deb`s, the macOS DMG, installer checksums, and SBOM for `v*` tags and publish them as GitHub Release assets with artifact attestations. Ad-hoc macOS DMGs remain workflow artifacts only; the DMG is attached to public releases only with Apple Developer ID signing/notarization secrets, since official macOS distribution is deferred until an Apple Developer Program account is available.
+- Added a macOS AppKit menu-bar status item (Open Zync, Copy URL, Quit Zync), `LSUIElement` bundle mode, and app-bundle launch detection so launching from Applications no longer bounces a Dock icon.
+- Hardened supply-chain checks: added Dependabot for GitHub Actions, CodeQL workflow analysis, CODEOWNERS ownership, latest pinned action releases, `persist-credentials: false` on checkouts, `zync-release.sigstore.json` attestation bundle as a release asset, a README OpenSSF Scorecard badge, and updated SECURITY/RELEASE_CHECKLIST verification instructions.
+
 ## 2026 — H.264/OpenH264 default, direct hardware, release packages, and lifecycle tools
 
 - H.264 via OpenH264 software encoding is now the default (`--video h264 --gpu cpu`). Direct hardware H.264 is opt-in with `--gpu auto`/`vaapi`/`nvenc`. VP9/VP8 remain optional libvpx modes. Zync never silently falls back between encoders, and x264/FFmpeg have been removed (the dormant x264 wrapper is never called and no stub is compiled).

@@ -1,5 +1,5 @@
-# CODEOWNERS — who can approve merges and cut releases for Zync.
+# CODEOWNERS defines who can approve merges and cut releases for zync.
 #
-# Replace the placeholder team handle below with the real maintainer or team
-# (e.g. a GitHub team with merge + release rights). Until then, the repo owner
-# is the default owner of every path.
+# The maintainer owns every path by default. Replace or extend this rule with
+# a team handle when additional maintainers join.
+* @im-ng

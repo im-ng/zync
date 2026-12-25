@@ -76,12 +76,15 @@ fn conversation(
 }
 
 /// Check the Linux account password. The caller must zero the password buffer
-/// after this returns.
+/// after this returns. `io` is unused on Linux; callers use the shared
+/// `auth/backend.zig` signature so macOS can supply its own implementation.
 pub fn check(
     allocator: std.mem.Allocator,
+    io: std.Io,
     user: []const u8,
     password: []const u8,
 ) Error!Result {
+    _ = io;
     if (password.len == 0) {
         return error.EmptyPassword;
     }
@@ -109,6 +112,6 @@ pub fn check(
 test "an empty password is refused before PAM starts" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    const result = check(arena.allocator(), "anu", "");
+    const result = check(arena.allocator(), std.testing.io, "anu", "");
     try std.testing.expectError(error.EmptyPassword, result);
 }

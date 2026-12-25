@@ -47,7 +47,7 @@ pub fn run(
     check(io, address.len > 0, "session bus", address);
 
     var uid_buf: [32]u8 = undefined;
-    const uid = std.fmt.bufPrint(&uid_buf, "{d}", .{std.os.linux.getuid()}) catch "0";
+    const uid = std.fmt.bufPrint(&uid_buf, "{d}", .{std.c.getuid()}) catch "0";
     const runtime = std.fmt.allocPrint(allocator, "/run/user/{s}", .{uid}) catch "";
     const pipewire = std.fmt.allocPrint(allocator, "{s}/pipewire-0", .{runtime}) catch "";
     const dir = std.Io.Dir.cwd();

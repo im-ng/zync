@@ -19,9 +19,9 @@ const siteUrl = (process.env.DOCS_URL || "https://im-ng.github.io/zync/").replac
 );
 const siteName = "Zync";
 const siteDescription =
-  "Zync is a lightweight local remote desktop server for GNOME Wayland: one small Zig binary streams H.264 over HTTPS to any browser on your LAN.";
+  "Zync is a lightweight local remote desktop server for Linux GNOME Wayland and macOS (experimental): one small Zig binary streams H.264 over HTTPS to any browser on your LAN.";
 const ogImage = `${siteUrl}og-image.png`;
-const ogImageAlt = "Zync: a minimal remote desktop server in Zig";
+const ogImageAlt = "Zync: a minimal remote desktop server in Zig for Linux and macOS";
 const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION;
 const repoUrl = "https://github.com/im-ng/zync";
 
@@ -114,18 +114,19 @@ export default withMermaid(
             alternateName: "zync",
             description: siteDescription,
             applicationCategory: "UtilitiesApplication",
-            operatingSystem: "Linux (GNOME Wayland)",
-            softwareVersion: "0.1.0",
+            operatingSystem: "Linux (GNOME Wayland), macOS (experimental)",
+            softwareVersion: "0.2.0",
             url: siteUrl,
             codeRepository: repoUrl,
             license: "https://www.apache.org/licenses/LICENSE-2.0",
             offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
             featureList: [
-              "GNOME Wayland screen capture through portals and PipeWire",
+              "GNOME Wayland screen capture through portals and PipeWire (Linux)",
+              "Experimental native macOS backend with ScreenCaptureKit, VideoToolbox, CGEvent and OpenDirectory",
               "H.264 video over an HTTPS WebSocket",
-              "OpenH264 CPU H.264 by default, plus direct VA-API or dynamically loaded NVENC",
+              "OpenH264 CPU H.264 by default, plus direct VA-API or dynamically loaded NVENC (Linux), or VideoToolbox (macOS)",
               "Browser client using WebCodecs with no client install",
-              "PAM login and mkcert HTTPS",
+              "PAM login on Linux, OpenDirectory login on macOS, and mkcert HTTPS",
             ],
           },
           {
@@ -196,6 +197,13 @@ export default withMermaid(
             { text: "macOS", link: "/macos" },
             { text: "Examples", link: "/examples" },
             { text: "Roadmap", link: "/roadmap" },
+            {
+              text: "Release notes",
+              items: [
+                { text: "v0.2.0 — macOS support", link: "/release-notes/v0.2.0" },
+                { text: "v0.1.0 — Linux", link: "/release-notes/v0.1.0" },
+              ],
+            },
             { text: "Changelog", link: "/changelog" },
           ],
         },

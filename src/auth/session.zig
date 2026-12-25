@@ -51,9 +51,7 @@ pub const Store = struct {
     /// owns the returned copy of the cookie value.
     pub fn create(self: *Store) Error![]u8 {
         var bytes: [32]u8 = undefined;
-        if (std.os.linux.getrandom(&bytes, bytes.len, 0) != bytes.len) {
-            return error.NoRandom;
-        }
+        self.io.randomSecure(&bytes) catch return error.NoRandom;
         var encoded: [44]u8 = undefined;
         const token = std.base64.url_safe_no_pad.Encoder.encode(&encoded, &bytes);
 

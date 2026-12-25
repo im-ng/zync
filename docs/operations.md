@@ -8,13 +8,18 @@ description: "Run, verify, troubleshoot, and remove Zync."
 ## Verification
 
 ```bash
-zig fmt --check build.zig build.zig.zon src
+zig fmt --check build.zig build-common.zig build-linux.zig build-macos.zig build.zig.zon src
 zig build
 zig build test
 zig build test -Doptimize=ReleaseSafe
 bun install --frozen-lockfile
 bun run docs:build
 ```
+
+On macOS, `zig build` also builds `zync-spike` and discovers Homebrew
+`openssl@3`/`openssl@4` (override with `ZYNC_OPENSSL_LIB_DIR`). Grant Screen
+Recording and input-control permission before verifying capture/input; see
+[macOS](./macos.md).
 
 ## Running at login
 
