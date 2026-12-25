@@ -8,6 +8,9 @@
 
 <p align="center">
   <a href="https://github.com/im-ng/zync/actions/workflows/ci.yml"><img src="https://github.com/im-ng/zync/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Linux-supported-brightgreen" alt="Linux supported"></a>
+  <a href="docs/macos.md"><img src="https://img.shields.io/badge/macOS-experimental-orange" alt="macOS experimental backend"></a>
+  <a href="https://securityscorecards.dev/viewer/?uri=github.com/im-ng/zync"><img src="https://api.securityscorecards.dev/projects/github.com/im-ng/zync/badge" alt="OpenSSF Scorecard"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 

@@ -13,10 +13,11 @@ flowchart LR
 
 ## What it does
 
-- **Capture:** ScreenCast + RemoteDesktop portal session; saves a restore token in `~/.config/zync/restore-token`.
-- **Video:** OpenH264 H.264 by default (`--gpu cpu`), opt-in direct VA-API/NVENC (`--gpu auto|vaapi|nvenc`), optional VP9/VP8, and experimental JPEG tiles.
-- **Input:** keyboard, pointer, buttons, wheel, and pointer coalescing; `Ctrl+Alt+Shift` releases input.
-- **Service:** HTTPS on `0.0.0.0:7731`, tray icon, startup notification, systemd user service, and Debian package.
+- **Platforms:** Linux GNOME Wayland and an experimental native macOS backend.
+- **Capture:** Linux uses a ScreenCast + RemoteDesktop portal session with a saved restore token (`~/.config/zync/restore-token`); macOS uses ScreenCaptureKit.
+- **Video:** Linux defaults to OpenH264 H.264 (`--gpu cpu`) with opt-in direct VA-API/NVENC, optional VP9/VP8, and experimental JPEG tiles; macOS encodes with asynchronous VideoToolbox H.264.
+- **Input:** keyboard, pointer, buttons, wheel, and pointer coalescing; RemoteDesktop portal on Linux, CGEvent on macOS; `Ctrl+Alt+Shift` releases input.
+- **Service:** HTTPS on `0.0.0.0:7731`; Linux has a tray icon, startup notification, systemd user service, and Debian package; macOS has a menu-bar app item and a local/test DMG builder.
 - **Experimental:** native macOS backend, `zync-hub`, WireGuard guidance, and GDM pre-login access. See [Experimental](./experimental.md) and [macOS](./macos.md).
 
 ## Release status

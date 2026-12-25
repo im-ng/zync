@@ -37,9 +37,9 @@ officially signed/notarized macOS release artifacts add:
 - [ ] Verify each asset sha256 matches the `*.sha256` files in the release:
       `zync_<version>-1_amd64.deb`, `zync_<version>-1_arm64.deb`,
       `install.sh`; `Zync-<version>.dmg` only when Apple signing secrets are configured.
-- [ ] Confirm `final-sbom.json` is attached.
+- [ ] Confirm `final-sbom.json` and `zync-release.sigstore.json` are attached.
 - [ ] Verify attestations apply to the packages, installer, SBOM, and signed DMG:
-      `gh attestation verify zync_<version>-1_amd64.deb -R im-ng/zync`.
+      `gh attestation verify zync_<version>-1_amd64.deb -R im-ng/zync --bundle zync-release.sigstore.json`.
 
 ## Smoke test the release assets
 
