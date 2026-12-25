@@ -16,8 +16,8 @@ Older lines are unsupported once a newer `0.2.x` is published.
 
 Please report privately so we can ship a fix before public disclosure:
 
-- Use GitHub's private vulnerability reporting on the repository, or
-- Contact the maintainers through the repository's security advisory channel.
+- Email the maintainers at **security@zerofmk.in**, or
+- Use [GitHub private vulnerability reporting](https://github.com/im-ng/zync/security/advisories/new).
 
 Include:
 
