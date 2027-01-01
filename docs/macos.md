@@ -52,9 +52,10 @@ distribution, and permission/certificate onboarding remain future work.
 
 Implementation status: shared protocol/assets, platform boundaries,
 ScreenCaptureKit + VideoToolbox capture/encode, OpenDirectory auth, and
-CGEvent input are in place. Remaining work is lifecycle/onboarding (launchd
-LaunchAgent, menu-bar tray, permission and certificate guidance) and
-signed/notarized packaging. Limits: lock/login screens remain unavailable;
+CGEvent input are in place. The app bundle includes the menu-bar `NSStatusItem`
+(Open Zync, Copy URL, Quit Zync) and runs without a Dock icon. Remaining work is
+lifecycle/onboarding (launchd Login Agent, permission and certificate guidance)
+and signed/notarized packaging. Limits: lock/login screens remain unavailable;
 permissions require user action; audio, multi-monitor, clipboard, and WebRTC
 are out of scope for the first macOS backend.
 

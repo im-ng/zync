@@ -35,9 +35,19 @@ and mouse input back. There is nothing to install on the client.
 
 ## Release and distribution status
 
-- **Linux 0.1.0** is the current public release line: Debian `.deb` packages (amd64/arm64), `install.sh`, SBOM, checksums, and attestations.
-- **macOS 0.2.0 is not officially distributed yet.** The native backend is experimental and remains source-build first. We will not claim or own official macOS binary distribution until an Apple Developer Program account provides Developer ID signing and notarization. Any ad-hoc DMG is for local testing only; the release workflow keeps unsigned/ad-hoc DMGs as workflow artifacts and attaches a DMG to public GitHub Releases only when Apple signing and notarization secrets are configured.
-- **What comes next:** signed/notarized macOS `Zync.app` DMG, launchd Login Item, and permission/certificate onboarding once the Apple Developer account is available.
+- **0.2.0 is the current release line:** Linux Debian `.deb` packages
+  (amd64/arm64), `install.sh`, SBOM, checksums, and attestations, plus the
+  experimental native macOS backend.
+- **Official macOS binary distribution is deferred.** The native backend is
+  experimental and remains source-build first. We will not claim or own official
+  macOS binary distribution until an Apple Developer Program account provides
+  Developer ID signing and notarization. Any ad-hoc DMG is for local testing
+  only; the release workflow keeps unsigned/ad-hoc DMGs as workflow artifacts
+  and attaches a DMG to public GitHub Releases only when Apple signing and
+  notarization secrets are configured.
+- **What comes next:** macOS input refinements, launchd Login Item,
+  permission/certificate onboarding, and signed/notarized macOS distribution
+  once the Apple Developer account is available.
 
 ## Video modes
 
@@ -98,7 +108,7 @@ distribution**. launchd and onboarding are not implemented yet. See
 ## Install as a package
 
 ```bash
-curl -fsSL https://im-ng.github.io/zync/install.sh | sh
+curl -fsSL https://zync.zerolabz.in/install.sh | sh
 ```
 
 Or build and install locally:

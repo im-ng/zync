@@ -7,6 +7,13 @@ description: "Zync changelog: release notes, browser and WebSocket fixes, HTTPS 
 
 > User-facing documentation lives in [`docs/`](./start.md) (published as Zync Docs). When this file and `docs/` disagree, trust `docs/`.
 
+## 2027 — v0.2.0 release polish
+
+- Tracked release notes under `docs/release-notes/`, updated README/roadmap/macOS docs for the 0.2.0 release, and added a tracked release-note check to the release checklist.
+- Added macOS CI coverage on `macos-15` for formatting, Debug/ReleaseSafe tests, and a baseline ReleaseFast build.
+- Pointed canonical docs metadata, sitemap/robots, and installer links at `https://zync.zerolabz.in/` and added `docs/public/CNAME`.
+- Made `scripts/sync-docs.sh` portable on macOS so `bun run docs:build` works locally.
+
 ## 2026 — Experimental native macOS backend
 
 - Added a compile-time platform seam: shared core stays portable, Linux portal/Mutter/PipeWire/tray code lives in `src/desktop/linux.zig`, and macOS uses `src/macos/backend.zig`; auth selects PAM or OpenDirectory in `src/auth/backend.zig`.
@@ -21,7 +28,7 @@ description: "Zync changelog: release notes, browser and WebSocket fixes, HTTPS 
 - H.264 via OpenH264 software encoding is now the default (`--video h264 --gpu cpu`). Direct hardware H.264 is opt-in with `--gpu auto`/`vaapi`/`nvenc`. VP9/VP8 remain optional libvpx modes. Zync never silently falls back between encoders, and x264/FFmpeg have been removed (the dormant x264 wrapper is never called and no stub is compiled).
 - Added a remove helper (`scripts/remove.sh`, installed as `/usr/bin/zync-remove`) and Debian `prerm`/`postrm` hooks to stop services and delete package/system/user Zync references.
 - Added `scripts/dev-default.sh` for a fast Debug build and run with default settings.
-- Added a GitHub Release workflow that builds amd64 and arm64 `.deb` packages with baseline CPU targets, SHA-256 checksums, an `install.sh` asset, SBOM, and GitHub artifact attestations, plus `docs/public/install.sh` (served at https://im-ng.github.io/zync/install.sh) to install from those release assets.
+- Added a GitHub Release workflow that builds amd64 and arm64 `.deb` packages with baseline CPU targets, SHA-256 checksums, an `install.sh` asset, SBOM, and GitHub artifact attestations, plus `docs/public/install.sh` (served at https://zync.zerolabz.in/install.sh) to install from those release assets.
 - Aligned docs with the H.264/OpenH264 default, optional VP9/VP8, direct hardware H.264, release installation, and the GitHub hygiene files (`SECURITY.md`, `CONTRIBUTING.md`, release checklist, Scorecard, SBOM, pinned actions).
 - Reduced the fixed 1080p buffer budget from about 72 MB to about 40 MB: two PipeWire capture buffers instead of four, a double-buffered capture slot instead of triple, and 1 MiB-floor encoded slots/connection buffers instead of 2 MiB.
 - Added a low-memory `--video vp8` libvpx option (~60–80 MB encoder working set at 1080p instead of ~175–195 MB for VP9) and documented libvpx's internal memory costs.

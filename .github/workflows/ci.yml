@@ -79,9 +79,43 @@ jobs:
         with:
           path: docs/.vitepress/dist
 
+  macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Zig 0.17.0
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: "0.17.0"
+
+      - name: Install OpenSSL
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install openssl@3 || brew install openssl@4
+
+      - name: Check version
+        run: zig version
+
+      - name: Check formatting
+        run: zig fmt --check build.zig build-common.zig build-linux.zig build-macos.zig build.zig.zon src
+
+      - name: macOS tests
+        run: zig build test
+
+      - name: macOS tests (ReleaseSafe)
+        run: zig build test -Doptimize=ReleaseSafe
+
+      - name: Build macOS release binary
+        run: zig build -Doptimize=ReleaseFast -Dcpu=baseline
+
   deploy:
     if: github.event_name == 'push'
-    needs: verify
+    needs: [verify, macos]
     runs-on: ubuntu-latest
     permissions:
       pages: write

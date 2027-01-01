@@ -81,7 +81,7 @@ app onboarding or launchd agent yet. See [macOS](./macos.md).
 
 ```bash
 # Released package
-curl -fsSL https://im-ng.github.io/zync/install.sh | sh
+curl -fsSL https://zync.zerolabz.in/install.sh | sh
 
 # Or build and install the local .deb
 scripts/build-deb.sh
