@@ -40,9 +40,11 @@ description: "Third-party components, licenses, and distribution notices for Zyn
 EOF
 cat "$ROOT/THIRD_PARTY_NOTICES.md" >>"$ROOT/docs/licenses.md"
 # The generated site does not serve the repository root LICENSE as a page.
-sed -i \
+# Rewrite through a temp file so the script works with both BSD and GNU sed.
+sed \
 	's|](LICENSE)|](https://github.com/im-ng/zync/blob/HEAD/LICENSE)|g' \
-	"$ROOT/docs/licenses.md"
+	"$ROOT/docs/licenses.md" > "$ROOT/docs/licenses.md.tmp"
+mv "$ROOT/docs/licenses.md.tmp" "$ROOT/docs/licenses.md"
 
 # for f in roadmap.md changelog.md; do
 #   # Rewrite in a temp file, then move: a failed sed leaves the copy intact

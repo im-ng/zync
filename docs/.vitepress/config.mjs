@@ -12,8 +12,9 @@ function normalizeBase(value) {
 }
 const base = normalizeBase(process.env.DOCS_BASE || "/");
 
-// Canonical public origin. Override with DOCS_URL when using a custom domain.
-const siteUrl = (process.env.DOCS_URL || "https://im-ng.github.io/zync/").replace(
+// Canonical public origin. Default to the custom docs domain; override with
+// DOCS_URL for previews or when serving from a legacy GitHub Pages project URL.
+const siteUrl = (process.env.DOCS_URL || "https://zync.zerolabz.in/").replace(
   /\/?$/,
   "/",
 );

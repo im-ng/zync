@@ -23,6 +23,7 @@ officially signed/notarized macOS release artifacts add:
 - [ ] `zig build test` and `zig build test -Doptimize=ReleaseSafe` are green on the commit to be tagged.
 - [ ] `bun install --frozen-lockfile` and `bun run docs:build` are green.
 - [ ] `build.zig.zon` `version` field matches the release tag (tags are `vX.Y.Z`).
+- [ ] `docs/release-notes/vX.Y.Z.md` exists and is tracked.
 - [ ] `changelog.md` has an entry for the new version with date and notable changes.
 - [ ] `zig build -Doptimize=ReleaseFast -Dcpu=baseline` and `scripts/build-deb.sh --no-build --output dist` succeed locally.
 - [ ] On macOS, `scripts/build-macos-dmg.sh` succeeds and the DMG mounts with a working `Zync.app/Contents/MacOS/zync --version`.
@@ -48,7 +49,7 @@ officially signed/notarized macOS release artifacts add:
 - [ ] On a test VM, install the `.deb` from the release and verify the user
       service starts at graphical login with the default OpenH264 H.264 encoder.
 - [ ] On a Mac, build `scripts/build-macos-dmg.sh` and smoke-test the local ad-hoc DMG; signed/notarized DMG release attachment is deferred until an Apple Developer Program account is available.
-- [ ] Verify `https://im-ng.github.io/zync/install.sh` is published by the
+- [ ] Verify `https://zync.zerolabz.in/install.sh` is published by the
       Pages deploy on `main` and matches `docs/public/install.sh`.
 - [ ] Verify `sudo apt remove zync` and `sudo zync-remove` clean up as
       documented in `docs/operations.md`.

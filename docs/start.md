@@ -27,8 +27,15 @@ flowchart LR
 
 ## Release status
 
-- **Linux 0.1.0** is the public release: Debian `.deb`, `install.sh`, SBOM, checksums, and attestations.
-- **macOS 0.2.0 is experimental and not officially distributed yet.** Official macOS binary distribution waits for an Apple Developer Program account for Developer ID signing and notarization. Local DMG builds are ad-hoc and for testing only; unsigned/ad-hoc DMGs stay workflow artifacts and are attached to public releases only when signed and notarized.
+- **0.2.0 is the current release line:** Linux Debian `.deb` packages
+  (amd64/arm64), `install.sh`, SBOM, checksums, and attestations, plus the
+  experimental native macOS backend.
+- **Official macOS binary distribution is deferred.** The native backend is
+  experimental and source-build first. We will not claim or own official macOS
+  binary distribution until an Apple Developer Program account provides
+  Developer ID signing and notarization. Local DMG builds are ad-hoc and for
+  testing only; unsigned/ad-hoc DMGs stay workflow artifacts and are attached
+  to public releases only when signed and notarized.
 
 ## Limits
 
