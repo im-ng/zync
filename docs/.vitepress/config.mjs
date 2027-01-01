@@ -20,8 +20,16 @@ const siteUrl = (process.env.DOCS_URL || "https://im-ng.github.io/zync/").replac
 const siteName = "Zync";
 const siteDescription =
   "Zync is a lightweight local remote desktop server for Linux GNOME Wayland and macOS (experimental): one small Zig binary streams H.264 over HTTPS to any browser on your LAN.";
-const ogImage = `${siteUrl}og-image.png`;
-const ogImageAlt = "Zync: a minimal remote desktop server in Zig for Linux and macOS";
+const defaultOgImage = {
+  path: "og-image.png",
+  alt: "Zync: a minimal remote desktop server in Zig for Linux and macOS",
+};
+const pageOgImages = {
+  "macos.md": {
+    path: "og-macos.png",
+    alt: "Zync macOS support (experimental): ScreenCaptureKit capture, VideoToolbox H.264, CGEvent input, and OpenDirectory login in one small Zig binary.",
+  },
+};
 const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION;
 const repoUrl = "https://github.com/im-ng/zync";
 
@@ -64,14 +72,6 @@ export default withMermaid(
       ["meta", { name: "author", content: "im-ng" }],
       ["meta", { property: "og:site_name", content: siteName }],
       ["meta", { property: "og:locale", content: "en_US" }],
-      ["meta", { property: "og:image", content: ogImage }],
-      ["meta", { property: "og:image:type", content: "image/png" }],
-      ["meta", { property: "og:image:width", content: "1200" }],
-      ["meta", { property: "og:image:height", content: "630" }],
-      ["meta", { property: "og:image:alt", content: ogImageAlt }],
-      ["meta", { name: "twitter:card", content: "summary_large_image" }],
-      ["meta", { name: "twitter:image", content: ogImage }],
-      ["meta", { name: "twitter:image:alt", content: ogImageAlt }],
       ...(googleSiteVerification
         ? [
             [
@@ -88,6 +88,8 @@ export default withMermaid(
       const canonical = canonicalUrl(page);
       const pageDescription = description || siteDescription;
       const ogType = page === "index.md" ? "website" : "article";
+      const ogImage = pageOgImages[page] || defaultOgImage;
+      const ogImageUrl = `${siteUrl}${ogImage.path}`;
       const jsonLd = {
         "@context": "https://schema.org",
         "@graph": [
@@ -151,6 +153,14 @@ export default withMermaid(
         ["meta", { name: "twitter:title", content: title }],
         ["meta", { name: "twitter:description", content: pageDescription }],
         ["meta", { name: "twitter:url", content: canonical }],
+        ["meta", { property: "og:image", content: ogImageUrl }],
+        ["meta", { property: "og:image:type", content: "image/png" }],
+        ["meta", { property: "og:image:width", content: "1200" }],
+        ["meta", { property: "og:image:height", content: "630" }],
+        ["meta", { property: "og:image:alt", content: ogImage.alt }],
+        ["meta", { name: "twitter:card", content: "summary_large_image" }],
+        ["meta", { name: "twitter:image", content: ogImageUrl }],
+        ["meta", { name: "twitter:image:alt", content: ogImage.alt }],
         [
           "script",
           { type: "application/ld+json" },
