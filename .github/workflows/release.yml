@@ -15,6 +15,10 @@ on:
         description: "Create the GitHub Release as a draft"
         type: boolean
         default: true
+      allow_published:
+        description: "Allow replacing assets on an already-published release"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -354,6 +358,7 @@ jobs:
           VERSION: ${{ needs.meta.outputs.version }}
           TAG: ${{ needs.meta.outputs.tag }}
           DRAFT: ${{ needs.meta.outputs.draft }}
+          ALLOW_PUBLISHED: ${{ inputs.allow_published }}
         run: |
           set -euo pipefail
           if [[ -n "${NOTES_INPUT:-}" ]]; then
@@ -367,9 +372,16 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+            ASSET_COUNT=$(gh release view "$TAG" --json assets --jq '.assets | length')
             if [[ "$IS_DRAFT" != "true" ]]; then
-              echo "::error::Refusing to overwrite assets on published release $TAG" >&2
-              exit 1
+              # A release may already be published manually before this run
+              # finishes. Attaching assets to it is safe when it has none yet;
+              # replacing existing published assets requires an explicit opt-in.
+              if [[ "$ASSET_COUNT" != "0" && "${ALLOW_PUBLISHED:-false}" != "true" ]]; then
+                echo "::error::Refusing to overwrite $ASSET_COUNT asset(s) on published release $TAG (dispatch with allow_published=true to replace them)" >&2
+                exit 1
+              fi
+              echo "Release $TAG is already published with $ASSET_COUNT asset(s); attaching release assets without changing release metadata."
             fi
             gh release upload "$TAG" release-assets/* --clobber
           else
