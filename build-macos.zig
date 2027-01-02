@@ -134,6 +134,7 @@ fn addMacosSources(b: *std.Build, module: *std.Build.Module) void {
     };
     const sources = [_][]const u8{
         "src/c/macos/zync_auth.m",
+        "src/c/macos/zync_clipboard.m",
         "src/c/macos/zync_input.m",
         "src/c/macos/zync_capture.m",
         "src/c/macos/zync_videotoolbox.m",

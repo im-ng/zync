@@ -46,6 +46,7 @@ flowchart LR
 - **VP8/VP9:** optional libvpx CPU paths (`format = 4` / `format = 3`).
 - **Tiles:** experimental 256×256 JPEG tile deltas via libturbojpeg (`format = 2`).
 - **Input:** browser events enter a 256-entry ring; motion is coalesced, keyboard/buttons stay ordered. The portal injector sends RemoteDesktop D-Bus events; direct pre-login uses Mutter's direct input methods.
+- **Clipboard:** explicit JSON `clipboard` control messages are handled by the WebSocket session outside the input ring; `src/clipboard.zig` reads/writes `NSPasteboard` on macOS or `wl-paste`/`wl-copy` on Linux with a 32 KiB text cap.
 
 ## Browser and lifecycle
 
@@ -65,6 +66,7 @@ flowchart LR
 | `src/auth/` | PAM/OpenDirectory backend (`backend.zig`), PBKDF2 pre-login credential, session cookies |
 | `src/macos/` | macOS spike, keymap, doctor, and ScreenCaptureKit/VideoToolbox/CGEvent/OpenDirectory Zig wrappers |
 | `src/video/` | Frame slots, conversion, OpenH264/VA-API/NVENC/libvpx/tile wrappers, pacing |
+| `src/clipboard.zig` | Cross-platform text clipboard read/write (`NSPasteboard`, `wl-clipboard`) |
 | `src/input/` | Keymap, injector ring, portal/direct input |
 | `src/c/` | PipeWire capture, OpenH264 C++ shim, direct VA-API/NVENC shims; `src/c/macos/` Objective-C shims |
 | `src/web/` | Mode-aware login page, viewer, CSS, browser client |

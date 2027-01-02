@@ -94,4 +94,39 @@ pub fn run(
     const cert_ok = if (dir.access(io, cert, .{})) |_| true else |_| false;
     const key_ok = if (dir.access(io, key, .{})) |_| true else |_| false;
     check(io, cert_ok and key_ok, "certificate", cert);
+
+    const wl_paste = executableInPath(allocator, io, env, "wl-paste");
+    const wl_copy = executableInPath(allocator, io, env, "wl-copy");
+    check(
+        io,
+        wl_paste and wl_copy,
+        "clipboard",
+        if (wl_paste and wl_copy)
+            "wl-paste and wl-copy available"
+        else if (!wl_paste and !wl_copy)
+            "missing wl-clipboard (install wl-clipboard)"
+        else if (!wl_paste)
+            "wl-paste missing (install wl-clipboard)"
+        else
+            "wl-copy missing (install wl-clipboard)",
+    );
+}
+
+fn executableInPath(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    env: ?*const std.process.Environ.Map,
+    name: []const u8,
+) bool {
+    const path_env = if (env) |map| map.get("PATH") orelse "" else "";
+    if (path_env.len == 0) return false;
+    var dirs = std.mem.splitScalar(u8, path_env, ':');
+    while (dirs.next()) |dir| {
+        if (dir.len == 0) continue;
+        const candidate = std.fmt.allocPrint(allocator, "{s}/{s}", .{ dir, name }) catch return false;
+        defer allocator.free(candidate);
+        std.Io.Dir.accessAbsolute(io, candidate, .{}) catch continue;
+        return true;
+    }
+    return false;
 }

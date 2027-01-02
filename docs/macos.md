@@ -56,8 +56,9 @@ CGEvent input are in place. The app bundle includes the menu-bar `NSStatusItem`
 (Open Zync, Copy URL, Quit Zync) and runs without a Dock icon. Remaining work is
 lifecycle/onboarding (launchd Login Agent, permission and certificate guidance)
 and signed/notarized packaging. Limits: lock/login screens remain unavailable;
-permissions require user action; audio, multi-monitor, clipboard, and WebRTC
-are out of scope for the first macOS backend.
+permissions require user action; audio, multi-monitor, and WebRTC are out of
+scope for the first macOS backend. Clipboard sync is manual text only
+(32 KiB, `NSPasteboard`).
 
 ## Diagnostics
 

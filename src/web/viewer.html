@@ -33,6 +33,15 @@
         <canvas id="screen" width="320" height="240" tabindex="0"></canvas>
         <div class="fps-badge" id="fps">-- fps</div>
       </div>
+      <div class="viewer-tools">
+        <div class="clipboard-controls" aria-label="Clipboard">
+          <button id="clipboard-paste" type="button" disabled
+            title="Send this browser's clipboard text to the remote desktop">Paste to remote</button>
+          <button id="clipboard-copy" type="button" disabled
+            title="Copy the remote desktop clipboard text to this browser">Copy from remote</button>
+        </div>
+        <span class="clipboard-status" id="clipboard-status" role="status" aria-live="polite"></span>
+      </div>
       <p class="viewer-hint">Click the screen to capture input · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd> releases it</p>
     </section>
   </main>

@@ -5,6 +5,13 @@ window.addEventListener('load', () => {
   const errorNode = document.getElementById('error');
   const resumeNode = document.getElementById('resume');
   const fpsNode = document.getElementById('fps');
+  const clipboardPasteNode = document.getElementById('clipboard-paste');
+  const clipboardCopyNode = document.getElementById('clipboard-copy');
+  const clipboardStatusNode = document.getElementById('clipboard-status');
+  const clipboardAvailable = Boolean(
+    window.isSecureContext && navigator.clipboard &&
+    navigator.clipboard.readText && navigator.clipboard.writeText,
+  );
 
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(`${scheme}//${location.host}/ws`);
@@ -28,6 +35,8 @@ window.addEventListener('load', () => {
   const pressed = new Set();
   let pendingMove = null;
   let moveFrame = 0;
+  let pendingRemoteClipboard = null;
+  let clipboardStatusTimer = 0;
 
   function send(message) {
     if (socket.readyState === WebSocket.OPEN) {
@@ -49,6 +58,108 @@ window.addEventListener('load', () => {
   function showError(message) {
     errorNode.textContent = message;
     errorNode.hidden = false;
+  }
+
+  function setClipboardStatus(message, isError = false) {
+    if (!clipboardStatusNode) return;
+    clipboardStatusNode.textContent = message || '';
+    clipboardStatusNode.classList.toggle('error', Boolean(isError));
+    if (clipboardStatusTimer) {
+      clearTimeout(clipboardStatusTimer);
+      clipboardStatusTimer = 0;
+    }
+    if (message) {
+      clipboardStatusTimer = setTimeout(() => {
+        clipboardStatusNode.textContent = '';
+        clipboardStatusNode.classList.remove('error');
+        clipboardStatusTimer = 0;
+      }, 6000);
+    }
+  }
+
+  function setClipboardEnabled(enabled) {
+    const usable = enabled && clipboardAvailable;
+    clipboardPasteNode.disabled = !usable;
+    clipboardCopyNode.disabled = !usable;
+  }
+
+  async function handleClipboardMessage(message) {
+    if (message.action === 'value') {
+      if (message.message) {
+        pendingRemoteClipboard = null;
+        setClipboardStatus(message.message, true);
+        return;
+      }
+      if (typeof message.data !== 'string') {
+        pendingRemoteClipboard = null;
+        setClipboardStatus('Remote clipboard has no text.');
+        return;
+      }
+      pendingRemoteClipboard = message.data;
+      try {
+        await navigator.clipboard.writeText(message.data);
+        pendingRemoteClipboard = null;
+        setClipboardStatus('Copied remote clipboard.');
+      } catch (err) {
+        setClipboardStatus(
+          'Remote clipboard received. Click “Copy from remote” again to allow the browser to copy it.',
+          true,
+        );
+      }
+      return;
+    }
+    if (message.action === 'set') {
+      if (message.ok) {
+        setClipboardStatus('Clipboard sent to remote. Paste there with Ctrl+V or Cmd+V.');
+      } else {
+        setClipboardStatus(message.message || 'Could not set remote clipboard.', true);
+      }
+    }
+  }
+
+  async function copyRemoteClipboard() {
+    if (!clipboardAvailable) {
+      setClipboardStatus('Clipboard requires HTTPS and browser clipboard support.', true);
+      return;
+    }
+    if (socket.readyState !== WebSocket.OPEN) {
+      setClipboardStatus('Not connected to the desktop.', true);
+      return;
+    }
+    if (pendingRemoteClipboard !== null) {
+      try {
+        await navigator.clipboard.writeText(pendingRemoteClipboard);
+        pendingRemoteClipboard = null;
+        setClipboardStatus('Copied remote clipboard.');
+      } catch (err) {
+        setClipboardStatus(`Could not copy: ${err.message}`, true);
+      }
+      return;
+    }
+    send({ type: 'clipboard', action: 'get' });
+    setClipboardStatus('Reading remote clipboard…');
+  }
+
+  async function pasteToRemote() {
+    if (!clipboardAvailable) {
+      setClipboardStatus('Clipboard requires HTTPS and browser clipboard support.', true);
+      return;
+    }
+    if (socket.readyState !== WebSocket.OPEN) {
+      setClipboardStatus('Not connected to the desktop.', true);
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (new TextEncoder().encode(text).length > 32 * 1024) {
+        setClipboardStatus('Clipboard text is too large (32 KiB limit).', true);
+        return;
+      }
+      send({ type: 'clipboard', action: 'set', mime: 'text/plain', data: text });
+      setClipboardStatus('Sending clipboard to remote…');
+    } catch (err) {
+      setClipboardStatus(`Could not read local clipboard: ${err.message}`, true);
+    }
   }
 
   function updateFps(nowMs) {
@@ -276,6 +387,9 @@ window.addEventListener('load', () => {
         case 'status':
           if (message.message) showError(message.message);
           break;
+        case 'clipboard':
+          handleClipboardMessage(message);
+          break;
         default:
           break;
       }
@@ -316,10 +430,17 @@ window.addEventListener('load', () => {
     }
   });
 
-  socket.addEventListener('open', () => setStatus('Connected'));
+  socket.addEventListener('open', () => {
+    setStatus('Connected');
+    setClipboardEnabled(true);
+    if (!clipboardAvailable) {
+      setClipboardStatus('Clipboard requires HTTPS and browser clipboard support.', true);
+    }
+  });
   socket.addEventListener('close', (event) => {
     console.info('zync: WebSocket closed', event.code, event.reason, event.wasClean);
     setStatus('Disconnected');
+    setClipboardEnabled(false);
     showError('Connection closed. Waiting for the desktop to come back…');
     // A GDM login ends the greeter process and starts the user session on
     // the same URL. Wait until the new server answers, then go to its login
@@ -347,6 +468,8 @@ window.addEventListener('load', () => {
   socket.addEventListener('error', () => showError('WebSocket error.'));
 
   resumeNode.addEventListener('click', () => setStatus('Sharing cannot be resumed yet.'));
+  clipboardCopyNode.addEventListener('click', copyRemoteClipboard);
+  clipboardPasteNode.addEventListener('click', pasteToRemote);
 
   canvas.addEventListener('click', () => {
     // Focus the canvas so keyboard events reach us, and re-enable input if

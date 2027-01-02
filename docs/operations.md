@@ -59,7 +59,7 @@ Flags and environment variables are listed in [API](./api.md). Key options:
 - The tray menu provides **Open in browser**, the server URL, **Quit Zync**, and
   **Control panel** when `zync-hub` is installed on `PATH`; otherwise the control-panel action opens the browser.
 - A startup notification shows the server URL.
-- `zync doctor` checks session type, D-Bus, PipeWire, portal, certificate, and port.
+- `zync doctor` checks session type, D-Bus, PipeWire, portal, certificate, clipboard tools (`wl-paste`/`wl-copy`), and port.
 - `--debug` / `ZYNC_DEBUG=1` enables per-second capture, encoder, and sender logs.
 - `Ctrl+Alt+Shift` releases input to the browser.
 - `Ctrl+C`, `SIGTERM`, and `SIGHUP` close capture, encode, input, and portal session cleanly.
@@ -70,6 +70,7 @@ Flags and environment variables are listed in [API](./api.md). Key options:
 - **Port `7731` in use:** stop the other Zync process or service; the listener is exclusive.
 - **No tray icon:** install `gnome-shell-extension-appindicator`; the service still works without it.
 - **Portal dialog repeats:** check that `~/.config/zync/restore-token` is writable.
+- **Clipboard unavailable on Linux:** install `wl-clipboard` (`sudo apt-get install wl-clipboard`), restart Zync, and check `zync doctor` for `wl-paste` and `wl-copy`. Clipboard sync also requires the service to run inside the Wayland session with clipboard data-control access.
 - **Jitter around 30–45 fps on GNOME 48.7:** the optional Mutter backport below helps; GNOME 51.2+ has the upstream fix.
 - **OpenH264 unavailable:** install `libopenh264-dev` and rebuild.
 - **Hardware H.264 unavailable:** install `libva-dev` and rebuild, or ensure the NVIDIA driver provides `libnvidia-encode.so.1` and `libcuda.so.1`; use `--gpu cpu` for software H.264.
