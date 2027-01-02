@@ -32,8 +32,8 @@ const features = [
   },
   {
     icon: "cursor",
-    title: "Real keyboard and mouse",
-    body: "Type, click, drag, right-click and scroll the remote desktop. Linux uses the RemoteDesktop portal; macOS uses CGEvent. Ctrl+Alt+Shift releases input so your browser gets its keys back.",
+    title: "Real keyboard, mouse and clipboard",
+    body: "Type, click, drag, right-click and scroll the remote desktop. Linux uses the RemoteDesktop portal; macOS uses CGEvent. Ctrl+Alt+Shift releases input so your browser gets its keys back. Paste to remote / Copy from remote sync plain-text clipboard (32 KiB).",
   },
 ];
 
@@ -198,6 +198,7 @@ const worksNow = [
   "macOS (experimental): ScreenCaptureKit capture, asynchronous VideoToolbox H.264, CGEvent input, OpenDirectory login and menu-bar app",
   "OpenH264 CPU by default on Linux; direct VA-API/NVENC hardware opt-in; VideoToolbox on macOS",
   "Keyboard, mouse motion, buttons, drag and wheel",
+  "Explicit two-way text clipboard sync: Paste to remote / Copy from remote (32 KiB; wl-clipboard on Linux, NSPasteboard on macOS)",
   "Linux password login via PAM or macOS account login via OpenDirectory with session cookies",
   "HTTPS by default on port 7731; plain HTTP loopback-only",
   "Linux: tray icon, startup notification, systemd user unit and Debian package. macOS: local ad-hoc DMG builder and menu-bar app",
@@ -210,7 +211,7 @@ const keepInMind = [
   "No official macOS binary distribution until an Apple Developer Program account provides Developer ID signing and notarization; ad-hoc DMGs are for local testing only",
   "macOS requires Screen Recording and input-control permission (System & App Protection Override on macOS 27.3+); Secure Input can block synthetic keys",
   "Lock screen and login screen cannot be captured from a user session",
-  "No audio, clipboard, multi-monitor, metadata cursor overlay or adaptive bitrate",
+  "Clipboard is explicit manual text sync only (32 KiB; requires wl-clipboard on Linux); no audio, multi-monitor, metadata cursor overlay or adaptive bitrate",
   "LAN only: no cloud relay and no NAT traversal",
   "Linux VA-API needs libva-dev, NVENC needs the NVIDIA runtime driver, and tile mode needs libturbojpeg; smooth 60 fps on GNOME 48.7 may need the bundled Mutter patch",
   "Trust the mkcert root CA once on every client device",

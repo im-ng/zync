@@ -129,6 +129,7 @@ export default withMermaid(
               "H.264 video over an HTTPS WebSocket",
               "OpenH264 CPU H.264 by default, plus direct VA-API or dynamically loaded NVENC (Linux), or VideoToolbox (macOS)",
               "Browser client using WebCodecs with no client install",
+              "Explicit two-way text clipboard sync between viewer and desktop (32 KiB)",
               "PAM login on Linux, OpenDirectory login on macOS, and mkcert HTTPS",
             ],
           },

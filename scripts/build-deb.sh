@@ -164,7 +164,7 @@ Priority: optional
 Architecture: ${ARCH}
 Maintainer: Zync contributors <zync@localhost>
 Installed-Size: ${INSTALLED_SIZE}
-Depends: ${DEPENDS}
+Depends: ${DEPENDS}, wl-clipboard
 Recommends: gnome-shell-extension-appindicator
 Homepage: https://github.com/im-ng/zync
 Description: Stream and control a GNOME Wayland desktop in a browser

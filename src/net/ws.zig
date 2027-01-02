@@ -549,7 +549,7 @@ fn clipboardMimeAllowed(mime: []const u8) bool {
 fn clipboardErrorMessage(err: clipboard.Error) []const u8 {
     return switch (err) {
         error.TooLarge => "Clipboard text is too large (32 KiB limit).",
-        error.Unavailable => "Clipboard is unavailable on this desktop.",
+        error.Unavailable => "Clipboard unavailable: install wl-clipboard (wl-paste and wl-copy) on the Linux host.",
         error.OutOfMemory => "Clipboard operation ran out of memory.",
         error.ClipboardFailed => "Clipboard operation failed.",
     };

@@ -66,7 +66,8 @@ On the Linux desktop, with Zig 0.17.0 and `mkcert` installed:
 ```bash
 sudo apt-get install -y \
   libpipewire-0.3-dev libspa-0.2-dev libpam0g-dev libssl-dev \
-  libvpx-dev libopenh264-dev libva-dev libturbojpeg0-dev
+  libvpx-dev libopenh264-dev libva-dev libturbojpeg0-dev \
+  wl-clipboard
 
 mkdir -p ~/.config/zync
 mkcert -install

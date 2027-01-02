@@ -70,7 +70,7 @@ echo "install: installing system libraries"
 "${SUDO[@]}" apt-get install -y \
   libpipewire-0.3-dev libspa-0.2-dev \
   libpam0g-dev libssl-dev libvpx-dev libopenh264-dev libva-dev \
-  libturbojpeg0-dev \
+  libturbojpeg0-dev wl-clipboard \
   ca-certificates curl xz-utils
 
 if ! command -v mkcert >/dev/null 2>&1; then

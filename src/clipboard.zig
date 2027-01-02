@@ -122,6 +122,7 @@ fn readLinux(allocator: std.mem.Allocator, io: std.Io) Error!?[]u8 {
             .stderr_limit = .limited(1024),
             .timeout = timeout.durationTimeout(std.Io.Duration.fromMilliseconds(750)),
         }) catch |err| {
+            std.debug.print("zync: Linux clipboard requires wl-clipboard (wl-paste): {s}\n", .{@errorName(err)});
             if (err == error.OutOfMemory) return error.OutOfMemory;
             if (err == error.StreamTooLong) return error.TooLarge;
             if (err == error.FileNotFound) return error.Unavailable;
@@ -153,6 +154,7 @@ fn writeLinux(io: std.Io, text: []const u8) Error!void {
         .stdout = .ignore,
         .stderr = .ignore,
     }) catch |err| {
+        std.debug.print("zync: Linux clipboard requires wl-clipboard (wl-copy): {s}\n", .{@errorName(err)});
         if (err == error.OutOfMemory) return error.OutOfMemory;
         return error.Unavailable;
     };

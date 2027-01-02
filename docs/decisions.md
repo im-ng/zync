@@ -31,10 +31,11 @@ description: "Key Zync design choices: GNOME portals, fixed buffers, OpenH264 by
 ## Browser, tray, and lifecycle
 
 - **Browser:** decode with WebCodecs, present on `requestAnimationFrame`, bound decode/tile queues, request keyframes on backlog; coalesce pointer motion to one update per frame; release input with `Ctrl+Alt+Shift` or window blur.
+- **Clipboard:** explicit viewer buttons handle UTF-8 `text/plain` get/set (32 KiB cap), using `NSPasteboard` on macOS and `wl-paste`/`wl-copy` on Linux outside the input ring; no background push or non-text formats yet.
 - **Mode-aware login page:** explicitly labels the pre-login passkey versus the Linux account password, and shows the 3-step pre-login sequence.
 - **Tray:** StatusNotifierItem + minimal DBusMenu directly over D-Bus; one startup notification with the URL; **Control panel** launches `zync-hub` when installed on `PATH`, otherwise falls back to the browser. Needs `gnome-shell-extension-appindicator` on stock GNOME.
 - **Service:** systemd user unit enabled globally at `graphical-session.target`; in remote pre-login sessions `ExecCondition=/usr/libexec/zync-service-check` skips it so the direct pre-login backend owns port `7731`. Clean shutdown closes connections, capture, encoder, input, and portal session; `/logout` clears the cookie.
-- **Distribution:** GitHub Releases provide amd64/arm64 `.deb` packages with checksums, SBOM, attestations, and `install.sh`. The experimental macOS backend builds locally and has a DMG test script; official macOS binary distribution, Developer ID signing/notarization, launchd agent, and onboarding are deferred until an Apple Developer Program account is available. Cross-distro packaging, WebRTC, audio, clipboard, multi-monitor, and EIS remain future work.
+- **Distribution:** GitHub Releases provide amd64/arm64 `.deb` packages with checksums, SBOM, attestations, and `install.sh`. The experimental macOS backend builds locally and has a DMG test script; official macOS binary distribution, Developer ID signing/notarization, launchd agent, and onboarding are deferred until an Apple Developer Program account is available. Cross-distro packaging, WebRTC, audio, multi-monitor, and EIS remain future work.
 
 ## Known limits
 

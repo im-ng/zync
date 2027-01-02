@@ -9,13 +9,14 @@ description: "Build, install, and run Zync on a GNOME Wayland desktop or the exp
 
 - Linux desktop with GNOME on Wayland, `xdg-desktop-portal`, `xdg-desktop-portal-gnome`, and PipeWire.
 - `gnome-shell-extension-appindicator` for the tray icon.
-- Zig 0.17.0, `mkcert`, and a browser with WebSocket + WebCodecs support.
+- Zig 0.17.0, `mkcert`, `wl-clipboard` for clipboard sync, and a browser with WebSocket + WebCodecs support.
 - Build libraries on Debian/Ubuntu:
 
 ```bash
 sudo apt-get install -y \
   libpipewire-0.3-dev libspa-0.2-dev libpam0g-dev libssl-dev \
-  libvpx-dev libopenh264-dev libva-dev libturbojpeg0-dev
+  libvpx-dev libopenh264-dev libva-dev libturbojpeg0-dev \
+  wl-clipboard
 ```
 
 `libopenh264` enables the default H.264 path, `libvpx` enables VP8/VP9, `libva`
