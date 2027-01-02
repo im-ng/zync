@@ -17,6 +17,7 @@ flowchart LR
 - **Capture:** Linux uses a ScreenCast + RemoteDesktop portal session with a saved restore token (`~/.config/zync/restore-token`); macOS uses ScreenCaptureKit.
 - **Video:** Linux defaults to OpenH264 H.264 (`--gpu cpu`) with opt-in direct VA-API/NVENC, optional VP9/VP8, and experimental JPEG tiles; macOS encodes with asynchronous VideoToolbox H.264.
 - **Input:** keyboard, pointer, buttons, wheel, and pointer coalescing; RemoteDesktop portal on Linux, CGEvent on macOS; `Ctrl+Alt+Shift` releases input.
+- **Clipboard:** explicit two-way text sync through viewer buttons (32 KiB limit, no images/files or background push); macOS uses `NSPasteboard`, Linux uses `wl-clipboard` where available.
 - **Service:** HTTPS on `0.0.0.0:7731`; Linux has a tray icon, startup notification, systemd user service, and Debian package; macOS has a menu-bar app item and a local/test DMG builder.
 - **Experimental:** native macOS backend, `zync-hub`, WireGuard guidance, and GDM pre-login access. See [Experimental](./experimental.md) and [macOS](./macos.md).
 
@@ -34,7 +35,7 @@ flowchart LR
 
 ## Limits
 
-Linux: GNOME Wayland only (no X11, KDE, or Sway); one graphical GNOME session at a time for pre-login; no lock-screen capture, WebRTC, adaptive bitrate, audio, clipboard, multi-monitor, or EIS input. Debian/Ubuntu is the reference distribution; other distros still have gaps. Experimental macOS: Screen Recording and input-control permissions are required (on macOS 27.3+ via System & App Protection Override); no signed/notarized public binary distribution until the Apple Developer account exists; no launchd agent or onboarding yet; macOS uses VideoToolbox H.264 only. See [Limitations](./limitations.md).
+Linux: GNOME Wayland only (no X11, KDE, or Sway); one graphical GNOME session at a time for pre-login; no lock-screen capture, WebRTC, adaptive bitrate, audio, multi-monitor, or EIS input. Debian/Ubuntu is the reference distribution; other distros still have gaps. Experimental macOS: Screen Recording and input-control permissions are required (on macOS 27.3+ via System & App Protection Override); no signed/notarized public binary distribution until the Apple Developer account exists; no launchd agent or onboarding yet; macOS uses VideoToolbox H.264 only. Clipboard sync is manual text-only (32 KiB) and Linux requires `wl-clipboard` where the Wayland session permits clipboard access. See [Limitations](./limitations.md).
 
 ## Documentation
 

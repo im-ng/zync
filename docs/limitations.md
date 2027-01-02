@@ -29,7 +29,8 @@ the experimental native macOS backend.
 | Transport | H.264 by default (OpenH264 CPU; direct VA-API/NVENC hardware opt-in), optional libvpx VP8/VP9, or experimental JPEG tiles over HTTPS WebSocket + WebCodecs. No WebRTC, relay, or NAT traversal. |
 | macOS video | Experimental backend uses VideoToolbox H.264 only; Linux GPU modes, libvpx, and JPEG tiles do not apply. |
 | Adaptive bitrate | Not implemented; `--max-bitrate` is a ceiling. |
-| Cursor / resume / audio / clipboard | Metadata cursor overlay, resume after portal close, audio, and clipboard sharing are not implemented. |
+| Cursor / resume / audio | Metadata cursor overlay, resume after portal close, and audio are not implemented. |
+| Clipboard | Explicit **Paste to remote** / **Copy from remote** text sync through the viewer buttons, capped at 32 KiB. No images, files, rich formats, or automatic background push. Requires HTTPS, browser clipboard permission/user gesture, and on Linux `wl-clipboard` (`wl-paste`/`wl-copy`) with Wayland clipboard access; macOS uses `NSPasteboard`. |
 | Input | Keyboard, pointer, buttons, wheel, and drag work through RemoteDesktop on Linux or `CGEventPost` on macOS; EIS/touch is not implemented. `Ctrl+Alt+Shift` releases input. |
 | Browser | Needs WebSocket and WebCodecs for H.264/VP8/VP9; browsers without it fall back to raw debug frames. Browser-reserved shortcuts cannot always be captured. |
 | Hardware H.264 | `--gpu auto|vaapi|nvenc` fails if unavailable and never falls back to OpenH264. VA-API is verified on Intel UHD 630; NVENC is compile/load-path verified but still needs NVIDIA hardware validation. |
@@ -70,8 +71,9 @@ licensing is separate from copyright; consult counsel for public distribution.
 ## Not implemented yet
 
 WebRTC, adaptive bitrate, metadata cursor overlay, resume sharing, audio,
-clipboard, multi-monitor, EIS/touch, signed/packaged macOS app distribution,
-and cross-distro packaging beyond Debian/Ubuntu.
+automatic clipboard push and non-text clipboard formats, multi-monitor,
+EIS/touch, signed/packaged macOS app distribution, and cross-distro packaging
+beyond Debian/Ubuntu.
 
 ## See also
 

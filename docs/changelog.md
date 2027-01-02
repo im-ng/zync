@@ -9,6 +9,7 @@ description: "Zync changelog: release notes, browser and WebSocket fixes, HTTPS 
 
 ## 2027 — v0.2.0 release polish
 
+- Added explicit two-way text clipboard sync in the viewer (**Paste to remote** / **Copy from remote**, 32 KiB limit): `NSPasteboard` on macOS and `wl-clipboard` on Linux.
 - Tracked release notes under `docs/release-notes/`, updated README/roadmap/macOS docs for the 0.2.0 release, and added a tracked release-note check to the release checklist.
 - Added macOS CI coverage on `macos-15` for formatting, Debug/ReleaseSafe tests, and a baseline ReleaseFast build.
 - Pointed canonical docs metadata, sitemap/robots, and installer links at `https://zync.zerolabz.in/` and added `docs/public/CNAME`.

@@ -28,6 +28,7 @@ and mouse input back. There is nothing to install on the client.
 - **Capture:** ScreenCast + RemoteDesktop portal session with a saved restore token.
 - **Video:** OpenH264 CPU H.264 by default; opt-in direct VA-API/NVENC hardware; optional VP8/VP9 and experimental JPEG tiles. No automatic encoder fallback.
 - **Input:** keyboard, pointer, buttons, wheel, and a `Ctrl+Alt+Shift` input-release shortcut.
+- **Clipboard:** explicit two-way text sync in the viewer (**Paste to remote** / **Copy from remote**), 32 KiB limit; macOS uses `NSPasteboard`, Linux uses `wl-clipboard`.
 - **Security:** HTTPS on port `7731` with mkcert and PAM login. Plain HTTP is loopback-only for development.
 - **Desktop integration:** tray icon, startup notification, systemd user service, and Debian package.
 - **Experimental:** native macOS backend (ScreenCaptureKit capture, asynchronous VideoToolbox H.264, CGEvent input, OpenDirectory login; requires macOS permissions), `zync-hub` control panel, WireGuard setup, and GDM pre-login access ([Experimental](docs/experimental.md), [macOS](docs/macos.md)).

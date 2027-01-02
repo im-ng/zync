@@ -7,6 +7,7 @@ const InjectorRegistry = @import("../input/inject.zig").Registry;
 const Live = @import("../video/frame.zig").Live;
 const LiveRegistry = @import("../video/frame.zig").LiveRegistry;
 const keymap = @import("../input/keymap.zig");
+const clipboard = @import("../clipboard.zig");
 const diag = @import("../diag.zig");
 const timeout = @import("../net/timeout.zig");
 
@@ -428,6 +429,10 @@ pub const Session = struct {
             }
             return;
         }
+        if (std.mem.eql(u8, kind.string, "clipboard")) {
+            self.handleClipboard(object);
+            return;
+        }
         const registry = self.injectors orelse return;
         const injector = registry.get() orelse return;
         if (std.mem.eql(u8, kind.string, "key")) {
@@ -464,7 +469,98 @@ pub const Session = struct {
             } }) catch return;
         }
     }
+
+    fn handleClipboard(self: *Session, object: std.json.ObjectMap) void {
+        const action = object.get("action") orelse return;
+        if (action != .string) return;
+        if (std.mem.eql(u8, action.string, "get")) {
+            const text = clipboard.read(self.allocator, self.io) catch |err| {
+                std.debug.print("zync: clipboard read failed: {s}\n", .{@errorName(err)});
+                self.sendClipboardValue(null, clipboardErrorMessage(err));
+                return;
+            };
+            self.sendClipboardValue(text, null);
+            if (text) |value| self.allocator.free(value);
+        } else if (std.mem.eql(u8, action.string, "set")) {
+            if (object.get("mime")) |mime| {
+                if (mime != .string or !clipboardMimeAllowed(mime.string)) {
+                    self.sendClipboardSetResult(false, "Only text/plain clipboard sync is supported.");
+                    return;
+                }
+            }
+            const data = object.get("data") orelse {
+                self.sendClipboardSetResult(false, "Missing clipboard text.");
+                return;
+            };
+            if (data != .string) {
+                self.sendClipboardSetResult(false, "Clipboard text must be a string.");
+                return;
+            }
+            if (data.string.len > clipboard.max_text_bytes) {
+                self.sendClipboardSetResult(false, "Clipboard text is too large (32 KiB limit).");
+                return;
+            }
+            clipboard.write(self.io, data.string) catch |err| {
+                std.debug.print("zync: clipboard write failed: {s}\n", .{@errorName(err)});
+                self.sendClipboardSetResult(false, clipboardErrorMessage(err));
+                return;
+            };
+            self.sendClipboardSetResult(true, null);
+        }
+    }
+
+    fn sendClipboardValue(
+        self: *Session,
+        text: ?[]const u8,
+        message: ?[]const u8,
+    ) void {
+        const payload = std.json.Stringify.valueAlloc(self.allocator, .{
+            .type = "clipboard",
+            .action = "value",
+            .mime = "text/plain",
+            .data = text,
+            .message = message,
+        }, .{}) catch return;
+        defer self.allocator.free(payload);
+        self.send(payload, .text) catch return;
+    }
+
+    fn sendClipboardSetResult(
+        self: *Session,
+        ok: bool,
+        message: ?[]const u8,
+    ) void {
+        const payload = std.json.Stringify.valueAlloc(self.allocator, .{
+            .type = "clipboard",
+            .action = "set",
+            .ok = ok,
+            .message = message,
+        }, .{}) catch return;
+        defer self.allocator.free(payload);
+        self.send(payload, .text) catch return;
+    }
 };
+
+fn clipboardMimeAllowed(mime: []const u8) bool {
+    return std.mem.eql(u8, mime, "text/plain") or
+        std.mem.startsWith(u8, mime, "text/plain;");
+}
+
+fn clipboardErrorMessage(err: clipboard.Error) []const u8 {
+    return switch (err) {
+        error.TooLarge => "Clipboard text is too large (32 KiB limit).",
+        error.Unavailable => "Clipboard is unavailable on this desktop.",
+        error.OutOfMemory => "Clipboard operation ran out of memory.",
+        error.ClipboardFailed => "Clipboard operation failed.",
+    };
+}
+
+test "clipboard MIME accepts text/plain variants" {
+    try std.testing.expect(clipboardMimeAllowed("text/plain"));
+    try std.testing.expect(clipboardMimeAllowed("text/plain;charset=utf-8"));
+    try std.testing.expect(!clipboardMimeAllowed("image/png"));
+    try std.testing.expect(!clipboardMimeAllowed("text/html"));
+}
 
 /// 24-byte big-endian frame header from the wire protocol.
 pub fn frameHeader(

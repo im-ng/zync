@@ -51,6 +51,18 @@ int zync_macos_pointer_scroll(int axis, int steps);
 int zync_macos_key_event(uint16_t keycode, int down, uint32_t modifiers);
 void zync_macos_pointer_location(double *x, double *y);
 
+int zync_macos_clipboard_read(
+    char **out,
+    size_t *length,
+    size_t max_bytes,
+    char *err,
+    size_t errcap);
+int zync_macos_clipboard_write(
+    const char *data,
+    size_t length,
+    char *err,
+    size_t errcap);
+
 int zync_macos_verify_password(
     const char *user,
     const char *password,

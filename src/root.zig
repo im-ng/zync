@@ -26,6 +26,7 @@ pub const doctor = @import("doctor.zig");
 pub const live_raw = @import("video/live_raw.zig");
 pub const hub_control = @import("hub/control.zig");
 pub const credential = @import("auth/credential.zig");
+pub const clipboard = @import("clipboard.zig");
 
 test {
     const builtin = @import("builtin");
@@ -49,6 +50,7 @@ test {
     _ = live_raw;
     _ = hub_control;
     _ = credential;
+    _ = clipboard;
     if (builtin.os.tag == .linux) {
         _ = dbus_codec;
         _ = dbus;

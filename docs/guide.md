@@ -43,7 +43,9 @@ zig build -Doptimize=ReleaseFast
 
 Open `https://<LAN-IP>:7731`, sign in with your Linux account password, and
 approve the GNOME sharing dialog the first time. The restore token is saved in
-`~/.config/zync/restore-token`.
+`~/.config/zync/restore-token`. For clipboard sync, install `wl-clipboard`
+(`sudo apt-get install wl-clipboard`) and use the viewer's **Paste to remote**
+and **Copy from remote** buttons.
 
 > [!WARNING]
 > Plain HTTP (`--insecure-http`) is only for loopback development. Do not use it
@@ -64,7 +66,9 @@ zig build -Doptimize=ReleaseSafe
 ```
 
 Open `http://127.0.0.1:7789/` (or `https://<LAN-IP>:7731/`) and sign in with
-your macOS account password. Grant Screen Recording and input-control
+your macOS account password. The viewer's **Paste to remote** and **Copy from
+remote** buttons sync plain-text clipboard contents (32 KiB limit) through
+`NSPasteboard`. Grant Screen Recording and input-control
 permission: on macOS 27.3+ open **Privacy & Security → System & App Protection
 Override**, add the app running Zync, and choose **Override System
 Protections**; earlier versions use Accessibility. If Screen Recording is
